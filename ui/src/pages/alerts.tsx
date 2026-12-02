@@ -4,7 +4,8 @@ import ResourceTypeSelector from "@/components/resource-type-selector";
 import { alertLevelIntention } from "@/lib/color";
 import { fmtUpperCamelcase } from "mogh_ui";
 import { useRead } from "@/lib/hooks";
-import { UsableResource } from "@/resources";
+import { RESOURCE_TARGETS, UsableResource } from "@/resources";
+import { executionLabel } from "@/lib/product";
 import ResourceLink from "@/resources/link";
 import ResourceSelector from "@/resources/selector";
 import { ICONS } from "@/lib/icons";
@@ -20,21 +21,11 @@ import { useSearchParams } from "react-router-dom";
 
 const ALERT_TYPES_BY_RESOURCE: { [key: string]: Types.AlertData["type"][] } = {
   Server: ["ServerUnreachable", "ServerCpu", "ServerMem", "ServerDisk"],
-  Swarm: ["SwarmUnhealthy"],
   Stack: ["StackStateChange", "StackImageUpdateAvailable", "StackAutoUpdated"],
-  Deployment: [
-    "ContainerStateChange",
-    "DeploymentImageUpdateAvailable",
-    "DeploymentAutoUpdated",
-  ],
-  Build: ["BuildFailed"],
-  Repo: ["RepoBuildFailed"],
-  ResourceSync: ["ResourceSyncPendingUpdates"],
 };
 
 const FALLBACK_ALERT_TYPES = [
   ...Object.values(ALERT_TYPES_BY_RESOURCE).flat(),
-  "AwsBuilderTerminationFailed",
 ];
 
 export default function Alerts() {
@@ -44,7 +35,8 @@ export default function Alerts() {
 
   const { type, id, alertType, open } = useMemo(
     () => ({
-      type: (params.get("type") as UsableResource) ?? undefined,
+      type: RESOURCE_TARGETS.includes(params.get("type") as UsableResource)
+        ? (params.get("type") as UsableResource) : undefined,
       id: params.get("id") ?? undefined,
       alertType: (params.get("alert") as Types.AlertData["type"]) ?? undefined,
       open: params.get("open") === "true" || undefined,
@@ -83,7 +75,7 @@ export default function Alerts() {
         <Group>
           {/* RESOURCE TYPE */}
           <ResourceTypeSelector
-            value={type}
+            value={type ?? null}
             onChange={(type) => {
               const p = new URLSearchParams(params.toString());
               if (type) {
@@ -92,7 +84,7 @@ export default function Alerts() {
                 p.delete("type");
               }
               p.delete("id");
-              p.delete("operation");
+              p.delete("alert");
               setParams(p);
             }}
           />
@@ -118,15 +110,15 @@ export default function Alerts() {
             onChange={(type) => {
               const p = new URLSearchParams(params.toString());
               if (type) {
-                p.set("alertType", type);
+                p.set("alert", type);
               } else {
-                p.delete("alertType");
+                p.delete("alert");
               }
               setParams(p);
             }}
             data={alertTypes.map((value) => ({
               value,
-              label: fmtUpperCamelcase(value),
+              label: fmtUpperCamelcase(executionLabel(value)),
             }))}
             w={{ base: "100%", xs: 250 }}
             searchable

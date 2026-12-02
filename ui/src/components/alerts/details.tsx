@@ -1,3 +1,4 @@
+import { executionLabel } from "@/lib/product";
 import { fmtDateWithMinutes, fmtDuration, fmtUpperCamelcase } from "mogh_ui";
 import { useInvalidate, useRead, useUser, useWrite } from "@/lib/hooks";
 import { ResourceComponents, UsableResource } from "@/resources";
@@ -93,7 +94,7 @@ export function AlertDetailsContent({
     <Stack gap="xl" m="md">
       {/** HEADER */}
       <Group justify="space-between">
-        <Text fz="h1">{fmtUpperCamelcase(alert.data.type)}</Text>
+        <Text fz="h1">{fmtUpperCamelcase(executionLabel(alert.data.type))}</Text>
         <ActionIcon size="lg" variant="filled" color="red" onClick={close}>
           <ICONS.Clear size="1.3rem" />
         </ActionIcon>

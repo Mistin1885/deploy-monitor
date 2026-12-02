@@ -167,6 +167,10 @@ pub struct ComposePullResponse {
 #[response(DeployStackResponse)]
 #[error(anyhow::Error)]
 pub struct ComposeUp {
+  #[serde(default)]
+  pub release_version: Option<String>,
+  #[serde(default)]
+  pub build_version: Option<String>,
   /// The stack to deploy
   pub stack: Stack,
   /// Filter to only deploy specific services.

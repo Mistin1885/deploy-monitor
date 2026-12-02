@@ -9,6 +9,7 @@ export const fmtVersion = (version: Types.Version | undefined) => {
 };
 
 export function fmtResourceType(type: UsableResource) {
+  if (type === "Stack") return "Deployment";
   if (type === "ResourceSync") {
     return "Resource Sync";
   }

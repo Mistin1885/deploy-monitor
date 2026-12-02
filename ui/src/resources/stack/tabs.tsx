@@ -8,13 +8,14 @@ import { Tabs } from "@mantine/core";
 import { ICONS } from "@/lib/icons";
 import { stackStateIntention } from "@/lib/color";
 import { useServer } from "@/resources/server";
+import DeploymentHistory from "./history";
 import StackConfig from "./config";
 import StackInfo from "./info";
 import StackServices from "./services";
 import StackLog from "./log";
 import TerminalSection from "@/components/terminal/section";
 
-type StackTabsView = "Config" | "Info" | "Services" | "Log" | "Terminals";
+type StackTabsView = "Config" | "Info" | "Services" | "Log" | "Terminals" | "History";
 
 export default function StackTabs({ id }: { id: string }) {
   const [_view, setView] = useLocalStorage<StackTabsView>({
@@ -84,6 +85,7 @@ export default function StackTabs({ id }: { id: string }) {
         hidden: !specificTerminal,
         icon: ICONS.Terminal,
       },
+      { value: "History", icon: ICONS.History },
     ],
     [
       hideInfo,
@@ -125,6 +127,9 @@ export default function StackTabs({ id }: { id: string }) {
       break;
     case "Log":
       View = <StackLog id={id} titleOther={Selector} />;
+      break;
+    case "History":
+      View = <DeploymentHistory id={id} titleOther={Selector} />;
       break;
     case "Terminals":
       View = (

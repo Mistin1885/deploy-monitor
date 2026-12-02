@@ -15,7 +15,7 @@ export default function SwarmHostedResourcesSection({
 }: SwarmHostedResourcesSectionProps) {
   return (
     <Section gap={48} {...sectionProps}>
-      <Section title="Stacks" icon={<ICONS.Stack size="1.3rem" />}>
+      <Section title="Deployments" icon={<ICONS.Stack size="1.3rem" />}>
         <ResourceTable
           type="Stack"
           newProps={{ swarmId }}

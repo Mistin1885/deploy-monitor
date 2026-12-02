@@ -1,3 +1,4 @@
+import { publicExecution } from "@/lib/product";
 import { DataTable } from "mogh_ui";
 import {
   ActionIcon,
@@ -5,6 +6,7 @@ import {
   Group,
   Menu,
   Stack,
+  Alert,
   Switch,
   TextInput,
 } from "@mantine/core";
@@ -39,6 +41,7 @@ export default function ProcedureStage({
 }: ProcedureStageProps) {
   return (
     <Stack>
+      {stage.executions?.some(e => !publicExecution(e.execution.type)) && <Alert color="yellow">This existing stage contains a legacy operation. Replace it with a Deployment operation before using the new workflow.</Alert>}
       <Group>
         <TextInput
           value={stage.name}

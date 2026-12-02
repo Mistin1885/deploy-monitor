@@ -1,51 +1,42 @@
-# Komodo 🦎
+# BU18-RD2
 
-A tool to build and deploy software across many servers. 
+An internal service management platform built on the Komodo fork in this repository.
+The main workflow is **Deployments**: select a server, connect a Git repository or
+image, configure Compose, build, deploy and keep the latest five image versions.
 
-🦎 [See the docs](https://komo.do)
+## Run
 
-🦎 [Try the Demo](https://demo.komo.do) - Login: `demo` : `demo`
+From the parent ServiceMonitor workspace:
 
-🦎 [See the Build Server](https://build.mogh.tech)  - Login: `komodo` : `komodo`
+```bash
+bash komodo-bootstrap/bootstrap.sh --source
+bash komodo-bootstrap/manage.sh status
+bash komodo-bootstrap/manage.sh verify
+```
 
-🦎 [Join the Discord](https://discord.gg/DRqE8Fvg5c)
+The compatibility scripts delegate to `servicemonitor/` in this repository.
+The default UI address is `http://<server-10.255-address>:9120` (or
+`http://127.0.0.1:9120` on the server itself). The Linux host-network gateway allows
+only actual peers from `127.0.0.1`, `::1` and `10.255.0.0/16`. Incoming webhook
+routes are disabled. Do not publish this service through an external tunnel.
 
-## About
+- [Deployment and maintenance](servicemonitor/README.md)
+- [Traditional Chinese user guide](servicemonitor/docs/user-guide-zh-TW.html)
+- Local API reference: `/docs`
 
-The Komodo dragon is the largest living member of the [*Monitor* family of lizards](https://en.wikipedia.org/wiki/Monitor_lizard).
+## Development
 
-There is no limit to the number of servers you can connect, and there will never be. There is no limit to what API you can use for automation, and there never will be.
+Read [AGENTS.md](AGENTS.md) before making changes. Backend code is Rust, the UI is
+React/TypeScript with Mantine. Build definitions and application sources must come
+from this checkout. Runtime data and credentials must never be committed.
 
-## Disclaimer
+The visible product name is BU18-RD2. Existing internal API resource identifiers,
+crate/package names and environment variables retain their upstream names for
+compatibility. The original single-container Deployment, Build and Repo records
+are retained; an explicit conversion aid is available in the new Deployments UI.
 
-Warning. This is open source software (GPL-V3), and while we make a best effort to ensure releases are stable and bug-free,
-there are no warranties. Use at your own risk.
+## License and attribution
 
-## Links
-
-- [periphery setup](https://github.com/moghtech/komodo/blob/main/scripts/readme.md)
-- [roadmap](https://github.com/moghtech/komodo/blob/main/roadmap.md)
-
-## Screenshots
-
-### Light Theme
-
-![Dashboard](https://raw.githubusercontent.com/moghtech/komodo/main/screenshots/Light-Dashboard.png)
-![Stack](https://raw.githubusercontent.com/moghtech/komodo/main/screenshots/Light-Stack.png)
-![Compose](https://raw.githubusercontent.com/moghtech/komodo/main/screenshots/Light-Compose.png)
-![Env](https://raw.githubusercontent.com/moghtech/komodo/main/screenshots/Light-Env.png)
-![Sync](https://raw.githubusercontent.com/moghtech/komodo/main/screenshots/Light-Sync.png)
-![Update](https://raw.githubusercontent.com/moghtech/komodo/main/screenshots/Light-Update.png)
-![Stats](https://raw.githubusercontent.com/moghtech/komodo/main/screenshots/Light-Stats.png)
-![Export](https://raw.githubusercontent.com/moghtech/komodo/main/screenshots/Light-Export.png)
-
-### Dark Theme
-
-![Dashboard](https://raw.githubusercontent.com/moghtech/komodo/main/screenshots/Dark-Dashboard.png)
-![Stack](https://raw.githubusercontent.com/moghtech/komodo/main/screenshots/Dark-Stack.png)
-![Compose](https://raw.githubusercontent.com/moghtech/komodo/main/screenshots/Dark-Compose.png)
-![Env](https://raw.githubusercontent.com/moghtech/komodo/main/screenshots/Dark-Env.png)
-![Sync](https://raw.githubusercontent.com/moghtech/komodo/main/screenshots/Dark-Sync.png)
-![Update](https://raw.githubusercontent.com/moghtech/komodo/main/screenshots/Dark-Update.png)
-![Stats](https://raw.githubusercontent.com/moghtech/komodo/main/screenshots/Dark-Stats.png)
-![Export](https://raw.githubusercontent.com/moghtech/komodo/main/screenshots/Dark-Export.png)
+This project is derived from [Komodo](https://github.com/moghtech/komodo).
+Original copyright notices and the [GPL license](LICENSE) are retained. Product
+branding changes do not remove the upstream attribution or licensing obligations.

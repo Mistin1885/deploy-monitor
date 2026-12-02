@@ -139,7 +139,7 @@ export default function AlerterConfigResources({
                   return (
                     <Group gap="xs">
                       <Icon size="1rem" />
-                      {row.original.type}
+                      {row.original.type === "Stack" ? "Deployment" : row.original.type}
                     </Group>
                   );
                 },

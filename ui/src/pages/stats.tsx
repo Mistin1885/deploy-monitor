@@ -12,6 +12,8 @@ import { useStatsGranularity } from "@/resources/server/hooks";
 import StatsServerTable from "@/resources/server/table/stats";
 import {
   Center,
+  Collapse,
+  Button,
   Group,
   Loader,
   Select,
@@ -35,6 +37,7 @@ import {
 import { ReactNode, useMemo } from "react";
 import {
   CartesianGrid,
+  Brush,
   Legend,
   Line,
   LineChart,
@@ -81,8 +84,8 @@ const STAT_TYPES: [StatType, ReactNode][] = [
   ["Network Egress", <Upload size="1.1rem" />],
 ];
 
-export default function Stats() {
-  useSetTitle("Stats");
+export default function Stats({ embedded = false }: { embedded?: boolean }) {
+  useSetTitle(embedded ? "Dashboard" : "Stats");
 
   // Server ids
   const [selectedServers, setSelectedServers] = useLocalStorage<string[]>({
@@ -131,6 +134,7 @@ export default function Stats() {
     [servers, selectedServers],
   );
 
+  const [historyOpen, setHistoryOpen] = useLocalStorage({ key: "dashboard-history-open", defaultValue: true });
   const Content = useMemo(
     () =>
       servers.length === 0 ? (
@@ -138,18 +142,22 @@ export default function Stats() {
       ) : (
         <>
           <CurrentStatsSummary servers={filteredServers} />
-          <HistoricalStats
-            servers={filteredServers}
-            serverColors={serverColors}
-          />
-          <Section title="Servers" icon={<ICONS.Server size="1.3rem" />}>
+          <Button variant="subtle" onClick={() => setHistoryOpen(!historyOpen)} aria-expanded={historyOpen}>
+            {historyOpen ? "Collapse Historical" : "Expand Historical"}
+          </Button>
+          <Collapse expanded={historyOpen}><HistoricalStats servers={filteredServers} serverColors={serverColors} /></Collapse>
+          {!embedded && <Section title="Servers" icon={<ICONS.Server size="1.3rem" />}>
             <StatsServerTable resources={filteredServers} disableSorting />
-          </Section>
+          </Section>}
         </>
       ),
-    [servers, filteredServers],
+    [servers, filteredServers, historyOpen, embedded],
   );
 
+  const content = (
+      <Stack><Group justify="space-between"><Text fw={600}>Status</Text><ResourceMultiSelector type="Server" value={selectedServers} onChange={setSelectedServers} /></Group>{Content}</Stack>
+  );
+  if (embedded) return content;
   return (
     <Page
       title="Stats"
@@ -459,7 +467,7 @@ function MultiServerStatChart({
           >
             <CartesianGrid
               strokeDasharray="3 3"
-              stroke="rgba(255,255,255,0.07)"
+              stroke="var(--mantine-color-default-border)"
               vertical={false}
             />
             <XAxis
@@ -480,14 +488,15 @@ function MultiServerStatChart({
               width={isNetwork ? 70 : 42}
               domain={isPercent ? [0, 100] : ["auto", "auto"]}
             />
+            <Brush dataKey="date" height={22} tickFormatter={xTickFormatter} stroke="var(--mantine-color-blue-6)" />
             <Legend
               iconType="line"
               wrapperStyle={{ fontSize: 11, paddingTop: 4 }}
             />
             <Tooltip
               contentStyle={{
-                backgroundColor: "var(--mantine-color-dark-7)",
-                border: "1px solid var(--mantine-color-dark-4)",
+                backgroundColor: "var(--mantine-color-body)",
+                border: "1px solid var(--mantine-color-default-border)",
                 borderRadius: "var(--mantine-radius-sm)",
                 fontSize: 12,
               }}

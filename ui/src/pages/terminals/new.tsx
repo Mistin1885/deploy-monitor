@@ -14,7 +14,6 @@ const TERMINAL_TYPES: Types.TerminalTarget["type"][] = [
   "Server",
   "Container",
   "Stack",
-  "Deployment",
 ] as const;
 
 export default function NewTerminal() {
@@ -128,7 +127,7 @@ function CreateTerminalLayout({
           onChange={(type) =>
             type && setType(type as Types.TerminalTarget["type"])
           }
-          data={TERMINAL_TYPES}
+          data={TERMINAL_TYPES.map(value => ({ value, label: value === "Stack" ? "Deployment" : value }))}
           comboboxProps={{ withinPortal: false }}
         />
       ),
@@ -410,7 +409,7 @@ function CreateStackServiceTerminal({
       })}
       onSuccess={(terminal) => {
         nav(
-          `/stacks/${params.stack}/service/${params.service}/terminal/${terminal.name}`,
+          `/deployments/${params.stack}/service/${params.service}/terminal/${terminal.name}`,
         );
         close();
         setParams({ stack: firstStack, service: "" });

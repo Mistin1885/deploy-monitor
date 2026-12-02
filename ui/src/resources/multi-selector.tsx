@@ -49,7 +49,7 @@ export default function ResourceMultiSelector({
 
   return (
     <MultiSelect
-      placeholder={placeholder ?? `Filter by ${fmtResourceType(type)}s`}
+      placeholder={placeholder ?? `Filter by ${(type === "Stack" ? "Deployment" : fmtResourceType(type))}s`}
       value={value}
       onChange={onChange}
       data={data}

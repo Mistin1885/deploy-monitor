@@ -1,3 +1,4 @@
+import { executionLabel } from "@/lib/product";
 import { BoxProps, Flex, FlexProps, Group, Stack } from "@mantine/core";
 import { Types } from "komodo_client";
 import { AlertTriangle, Check } from "lucide-react";
@@ -27,7 +28,7 @@ export default function AlertCard({
     <Flex justify="space-between" fz={{ base: "sm", lg: "md" }} {...flexProps}>
       <Group wrap="nowrap" gap="xs">
         <Icon alert={alert} />
-        {fmtUpperCamelcase(alert.data.type)}
+        {fmtUpperCamelcase(executionLabel(alert.data.type))}
       </Group>
       <Group c="dimmed" wrap="nowrap" gap="xs">
         <ICONS.Calendar size="1rem" />

@@ -1,3 +1,4 @@
+import { publicExecution, executionLabel } from "@/lib/product";
 import { Types } from "komodo_client";
 import { PROCEDURE_EXECUTIONS } from "./executions";
 import { filterBySplit } from "mogh_ui";
@@ -24,7 +25,7 @@ export default function ProcedureExecutionSelector({
   ...comboboxProps
 }: ProcedureExecutionSelectorProps) {
   const executionTypes = Object.keys(PROCEDURE_EXECUTIONS).filter(
-    (c) => !["None"].includes(c),
+    (c) => c !== "None" && publicExecution(c),
   );
 
   const { search, setSearch, combobox } = useSearchCombobox();
@@ -53,7 +54,7 @@ export default function ProcedureExecutionSelector({
           maw={{ base: 200, lg: 300 }}
           {...targetProps}
         >
-          {fmtUpperCamelcase(type)}
+          {fmtUpperCamelcase(executionLabel(type))}
         </Button>
       </Combobox.Target>
       <Combobox.Dropdown>
@@ -67,7 +68,7 @@ export default function ProcedureExecutionSelector({
           {!search && <Combobox.Option value="None">None</Combobox.Option>}
           {filtered.map((type) => (
             <Combobox.Option key={type} value={type}>
-              {fmtUpperCamelcase(type)}
+              {fmtUpperCamelcase(executionLabel(type))}
             </Combobox.Option>
           ))}
           {filtered.length === 0 && (

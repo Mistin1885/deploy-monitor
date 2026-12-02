@@ -605,6 +605,8 @@ impl ExtendBatch for BatchDeployStack {
   type Resource = Stack;
   fn single_execution(stack: String) -> Execution {
     Execution::DeployStack(DeployStack {
+      release_version: None,
+      build_version: None,
       stack,
       services: Vec::new(),
       stop_time: None,

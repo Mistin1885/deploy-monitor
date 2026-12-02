@@ -7,3 +7,10 @@ deno.lock
 .DS_Store
 .idea
 .dev
+
+# ServiceMonitor local credentials
+/servicemonitor/.env
+/servicemonitor/.env.pending
+__pycache__/
+
+/servicemonitor/*.log

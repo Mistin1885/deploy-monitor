@@ -1,0 +1,27 @@
+# Host networking on Linux preserves the actual TCP peer for the allowlist.
+# Never trust client-supplied X-Forwarded-For / CF-Connecting-IP for access.
+map $http_upgrade $bu18_connection { default upgrade; '' close; }
+server {
+    listen 0.0.0.0:${BU18_PORT};
+    listen [::]:${BU18_PORT};
+    server_name _;
+    server_tokens off;
+    allow 127.0.0.1;
+    allow ::1;
+    allow 10.255.0.0/16;
+    deny all;
+    client_max_body_size 16m;
+    location ^~ /listener { return 404; }
+    location / {
+        proxy_pass http://127.0.0.1:${BU18_CORE_PORT};
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $bu18_connection;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+    }
+}

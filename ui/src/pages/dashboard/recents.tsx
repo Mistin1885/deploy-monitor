@@ -65,7 +65,7 @@ function RecentRow({ type }: { type: UsableResource }) {
     return;
   }
 
-  const name = type === "ResourceSync" ? "Resource Sync" : type;
+  const name = type === "Stack" ? "Deployment" : type === "ResourceSync" ? "Resource Sync" : type;
 
   const children = (
     <>

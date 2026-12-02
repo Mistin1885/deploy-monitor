@@ -7,7 +7,6 @@ import {
   Center,
   Group,
   SimpleGrid,
-  Text,
 } from "@mantine/core";
 import { Link } from "react-router-dom";
 import { ThemeToggle } from "mogh_ui";
@@ -51,22 +50,20 @@ const Topbar = ({
           renderRoot={(props) => <Link to="/" {...props} />}
           size="lg"
           hiddenFrom="md"
+          aria-label="Deploy Monitor"
         >
-          <img src="/mogh-512x512.png" width={32} alt="moghtech" />
+          <img src="/server.svg" width={20} alt="" />
         </ActionIcon>
 
         <Button
           variant="subtle"
           renderRoot={(props) => <Link to="/" {...props} />}
           leftSection={
-            <img src="/mogh-512x512.png" width={32} alt="moghtech" />
+            <img src="/server.svg" width={20} alt="" />
           }
-          size="lg"
           visibleFrom="md"
         >
-          <Text fz="h2" fw="450" lts="0.1rem">
-            KOMODO
-          </Text>
+          Deploy Monitor
         </Button>
       </Group>
 
@@ -81,9 +78,8 @@ const Topbar = ({
           <OmniSearch />
         </Box>
         <TopbarLink to="/docs">API</TopbarLink>
-        <TopbarLink to="https://komo.do/docs/intro">Docs</TopbarLink>
         {version && (
-          <TopbarLink to="https://github.com/moghtech/komodo/releases">
+          <TopbarLink to="/docs">
             v{version}
           </TopbarLink>
         )}

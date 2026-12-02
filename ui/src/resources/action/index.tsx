@@ -66,7 +66,7 @@ export const ActionComponents: RequiredResourceComponents<
     ];
   },
 
-  Description: () => <>Custom scripts using the Komodo client.</>,
+  Description: () => <>Custom scripts using the BU18-RD2 client.</>,
 
   New: () => <NewResource type="Action" />,
 

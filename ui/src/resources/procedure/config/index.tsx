@@ -265,7 +265,8 @@ export default function ProcedureConfig({ id }: { id: string }) {
           },
           {
             label: "Webhooks",
-            description: `Copy the webhook given here, and configure your ${webhookIntegration}-style repo provider to send webhooks to Komodo`,
+            hidden: true,
+            description: `Copy the webhook given here, and configure your ${webhookIntegration}-style repo provider to send webhooks to BU18-RD2`,
             fields: {
               ["Builder" as any]: () => (
                 <WebhookBuilder

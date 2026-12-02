@@ -9,10 +9,10 @@ export default function Login(props: {
   return (
     <LoginPage
       {...props}
-      appName="KOMODO"
-      iconLink="/mogh-512x512.png"
-      iconLinkAlt="moghtech"
-      exampleConfigLink="https://github.com/moghtech/komodo/blob/main/config/core.config.toml"
+      appName="BU18-RD2"
+      iconLink="/server.svg"
+      iconLinkAlt="Server"
+      exampleConfigLink="/docs"
       onLogin={userInvalidate}
     />
   );

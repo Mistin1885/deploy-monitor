@@ -125,7 +125,7 @@ export function useOmniSearch(opened: boolean) {
           },
 
           ...RESOURCE_TARGETS.map((_type) => {
-            const type = _type === "ResourceSync" ? "Sync" : _type;
+            const type = _type === "Stack" ? "Deployment" : _type === "ResourceSync" ? "Sync" : _type;
             const Components = ResourceComponents[_type];
             return {
               id: type + "s",
@@ -153,12 +153,6 @@ export function useOmniSearch(opened: boolean) {
             label: "Terminals",
             leftSection: <ICONS.Terminal size="1.3rem" />,
             onClick: () => nav("/terminals"),
-          },
-          {
-            id: "Stats",
-            label: "Stats",
-            leftSection: <ICONS.Stats size="1.3rem" />,
-            onClick: () => nav("/stats"),
           },
           {
             id: "Schedules",
@@ -195,7 +189,7 @@ export function useOmniSearch(opened: boolean) {
       },
 
       ...RESOURCE_TARGETS.map((_type) => {
-        const type = _type === "ResourceSync" ? "Sync" : _type;
+        const type = _type === "Stack" ? "Deployment" : _type === "ResourceSync" ? "Sync" : _type;
         // Matches the server side term stripping in useAllResources
         const typeKeyword = type.toLowerCase() + "s";
         const Components = ResourceComponents[_type];
@@ -255,7 +249,7 @@ export function useOmniSearch(opened: boolean) {
               label: service.service,
               description: "Stack: " + service.stack_name,
               onClick: () =>
-                nav(`/stacks/${service.stack_id}/service/${service.service}`),
+                nav(`/deployments/${service.stack_id}/service/${service.service}`),
               leftSection: <ICONS.Service size="1.3rem" color={color} />,
             };
           }) ?? [],

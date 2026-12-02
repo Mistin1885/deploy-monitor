@@ -1,3 +1,4 @@
+import { executionLabel } from "@/lib/product";
 import { atom, useAtom } from "jotai";
 import { ReactNode, useCallback, useEffect, useRef } from "react";
 import { Types } from "komodo_client";
@@ -123,7 +124,7 @@ function onUpdate(
     notifications.show({
       title: (
         <Group gap="sm">
-          <Text>{fmtUpperCamelcase(update.operation)}</Text>
+          <Text>{fmtUpperCamelcase(executionLabel(update.operation))}</Text>
           <Badge color={color}>{state}</Badge>
         </Group>
       ),

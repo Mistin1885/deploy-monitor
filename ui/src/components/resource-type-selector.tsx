@@ -21,7 +21,7 @@ export default function ResourceTypeSelector({
       onChange={(type) => {
         onChange?.(type as UsableResource);
       }}
-      data={RESOURCE_TARGETS}
+      data={RESOURCE_TARGETS.map(value => ({ value, label: value === "Stack" ? "Deployment" : value }))}
       w={{ base: "100%", xs: 200 }}
       searchable
       clearable

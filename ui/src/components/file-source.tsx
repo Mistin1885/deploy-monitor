@@ -2,7 +2,6 @@ import { ICONS } from "@/lib/icons";
 import { Center, Group, Loader, Text } from "@mantine/core";
 import RepoLink from "./repo-link";
 import { NotepadText } from "lucide-react";
-import ResourceLink from "@/resources/link";
 
 export interface FileSourceInfo {
   linked_repo: string;
@@ -31,7 +30,7 @@ export default function FileSource({ info }: FileSourceProps) {
       </Group>
     );
   } else if (info.linked_repo) {
-    return <ResourceLink type="Repo" id={info.linked_repo} />;
+    return <Group gap="xs"><ICONS.Repo size="1rem" /><Text size="sm">Linked source · manage in Config</Text></Group>;
   } else if (info.repo) {
     return <RepoLink repo={info.repo} link={info.repo_link} />;
   } else {

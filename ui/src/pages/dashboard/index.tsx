@@ -1,3 +1,4 @@
+import Stats from "../stats";
 import { Page } from "mogh_ui";
 import {
   useDashboardPreferences,
@@ -19,7 +20,6 @@ export default function Dashboard() {
   useSetTitle(undefined);
   return (
     <Page
-      aboveTitle={<DashboardActiveResources />}
       title="Dashboard"
       icon={ICONS.Dashboard}
       oppositeTitle={
@@ -30,6 +30,8 @@ export default function Dashboard() {
         </Group>
       }
     >
+      <Stats embedded />
+      <DashboardActiveResources />
       {preferences.showTables ? <DashboardTables /> : <DashboardRecents />}
     </Page>
   );

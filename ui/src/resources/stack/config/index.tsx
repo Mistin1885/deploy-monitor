@@ -1,8 +1,6 @@
 import {
   usePermissions,
   useRead,
-  useWebhookIdOrName,
-  useWebhookIntegrations,
   useWrite,
 } from "@/lib/hooks";
 import { ICONS } from "@/lib/icons";
@@ -39,11 +37,8 @@ import AddExtraArg from "@/components/config/add-extra-arg";
 import { InputList } from "mogh_ui";
 import { ProviderSelectorConfig } from "@/components/config/provider-selector";
 import { AccountSelectorConfig } from "@/components/config/account-selector";
-import LinkedRepo from "@/components/config/linked-repo";
 import { DEFAULT_STACK_FILE_CONTENTS, useFullStack } from "..";
 import { ReactNode } from "react";
-import WebhookBuilder from "@/components/webhook/builder";
-import CopyWebhookUrl from "@/components/webhook/copy-url";
 
 type StackMode = "UI Defined" | "Files On Server" | "Git Repo" | undefined;
 const STACK_MODES = ["UI Defined", "Files On Server", "Git Repo"] as const;
@@ -83,18 +78,17 @@ export default function StackConfig({
     (stack?.info?.deployed_services ?? stack?.info?.latest_services)?.map(
       (s) => s.service_name,
     ) ?? [];
+  const linked = stack?.config?.linked_repo;
+  const linkedSource = useRead("GetRepo", { repo: linked ?? "" }, { enabled: !!linked }).data?.config;
   const config = stack?.config;
-  const name = stack?.name;
   const global_disabled =
     useRead("GetCoreInfo", {}).data?.ui_write_disabled ?? false;
-  const swarmsExist = useRead("ListSwarms", {}).data?.length ? true : false;
+  const swarmsExist = false;
   const [update, setUpdate] = useLocalStorage<Partial<Types.StackConfig>>({
     key: `stack-${id}-update-v1`,
     defaultValue: {},
   });
   const { mutateAsync } = useWrite("UpdateStack");
-  const { getIntegration } = useWebhookIntegrations();
-  const [idOrName] = useWebhookIdOrName();
 
   if (!config) return null;
 
@@ -107,8 +101,6 @@ export default function StackConfig({
 
   const mode = getStackMode(update, config);
 
-  const gitProvider = update.git_provider ?? config.git_provider;
-  const webhookIntegration = getIntegration(gitProvider);
 
   const setMode = (mode: StackMode) => {
     if (mode === "Files On Server") {
@@ -142,13 +134,12 @@ export default function StackConfig({
   let groups: ConfigProps<Types.StackConfig>["groups"] = {};
 
   const currSwarmId = update.swarm_id ?? config.swarm_id;
-  const currServerId = update.server_id ?? config.server_id;
 
   const swarmServerGroup: ConfigGroupArgs<Types.StackConfig>[] = [
     {
       label: "Swarm",
       labelHidden: true,
-      hidden: !swarmsExist || !!currServerId,
+      hidden: true,
       fields: {
         swarm_id: (swarm_id, set) => {
           return (
@@ -368,7 +359,7 @@ export default function StackConfig({
       config_files: (value, set) => (
         <ConfigItem
           label="Config Files"
-          description="Add other config files to associate with the Stack, and edit in the UI. Relative to 'Run Directory'."
+          description="Add other config files to associate with the Deployment, and edit in the UI. Relative to 'Run Directory'."
         >
           <StackConfigFiles
             id={id}
@@ -428,7 +419,7 @@ export default function StackConfig({
         auto_update_all_services: (value, set) => {
           return (
             <ConfigSwitch
-              label="Full Stack Auto Update"
+              label="Full Deployment Auto Update"
               description="Always redeploy full stack instead of just specific services with update."
               value={value}
               onCheckedChange={(auto_update_all_services) =>
@@ -671,7 +662,7 @@ export default function StackConfig({
           label: "Pre Pull Images",
           hidden: !!currSwarmId,
           description:
-            "Ensure 'docker compose pull' is run before redeploying the Stack. Otherwise, use 'pull_policy' in docker compose file.",
+            "Pull published images before deploying. Services built from source are not pulled.",
         },
       },
     },
@@ -683,7 +674,7 @@ export default function StackConfig({
         run_build: {
           label: "Pre Build Images",
           description:
-            "Ensure 'docker compose build' is run before redeploying the Stack. Otherwise, can use '--build' as an Extra Arg.",
+            "Build before deploying and retain the latest five complete image versions. Set an optional version in History.",
         },
         build_extra_args: (value, set) =>
           runBuild && (
@@ -726,7 +717,7 @@ export default function StackConfig({
           label: "Destroy Before Deploy",
           description: `Ensure '${
             currSwarmId ? "docker stack rm" : "docker compose down"
-          }' is run before redeploying the Stack.`,
+          }' is run before redeploying the Deployment.`,
         },
       },
     },
@@ -777,14 +768,13 @@ export default function StackConfig({
           label: "Source",
           labelHidden: true,
           fields: {
-            linked_repo: (linkedRepo, set) => (
-              <LinkedRepo
-                linkedRepo={linkedRepo}
-                repoLinked={repoLinked}
-                set={set}
-                disabled={disabled}
-              />
-            ),
+            linked_repo: (value, set) => value && <ConfigItem label="Repository source" description="Move the existing linked repository settings into this deployment to edit them here.">
+              <Button disabled={disabled || !linkedSource} onClick={() => linkedSource && set({
+                linked_repo: "", repo: linkedSource.repo, branch: linkedSource.branch,
+                commit: linkedSource.commit, git_provider: linkedSource.git_provider,
+                git_https: linkedSource.git_https, git_account: linkedSource.git_account,
+              })}>Use integrated source settings</Button>
+            </ConfigItem>,
             ...(!repoLinked
               ? {
                   git_provider: (provider, set) => {
@@ -883,50 +873,7 @@ export default function StackConfig({
         environment,
         configFiles,
         ...generalCommon,
-        {
-          label: "Webhooks",
-          description: `Copy the webhook given here, and configure your ${webhookIntegration}-style repo provider to send webhooks to Komodo`,
-          actions: (
-            <ShowHideButton
-              show={show.webhooks}
-              setShow={(webhooks) => setShow({ ...show, webhooks })}
-            />
-          ),
-          contentHidden: !show.webhooks,
-          fields: {
-            ["Guard" as any]: () => {
-              if (update.branch ?? config.branch) {
-                return null;
-              }
-              return (
-                <ConfigItem label="Configure Branch">
-                  <Text>Must configure Branch before webhooks will work.</Text>
-                </ConfigItem>
-              );
-            },
-            ["Builder" as any]: () => (
-              <WebhookBuilder gitProvider={gitProvider} />
-            ),
-            ["Deploy" as any]: () =>
-              (update.branch ?? config.branch) && (
-                <CopyWebhookUrl
-                  label="Webhook URL - Deploy"
-                  integration={webhookIntegration}
-                  path={`/stack/${idOrName === "Id" ? id : encodeURIComponent(name ?? "...")}/deploy`}
-                />
-              ),
-            webhook_force_deploy: {
-              description:
-                "Usually the Stack won't deploy unless there are changes to the files. Use this to force deploy.",
-            },
-            webhook_enabled: true,
-            webhook_secret: {
-              description:
-                "Provide a custom webhook secret for this resource, or use the global default.",
-              placeholder: "Input custom secret",
-            },
-          },
-        },
+
       ],
       advanced,
     };
@@ -982,7 +929,7 @@ export default function StackConfig({
       update={update}
       setUpdate={setUpdate}
       onSave={async () => {
-        await mutateAsync({ id, config: update });
+        await mutateAsync({ id, config: { ...update, webhook_enabled: false } });
       }}
       groups={groups}
       fileContentsLanguage="yaml"

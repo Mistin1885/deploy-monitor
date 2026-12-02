@@ -198,7 +198,8 @@ export default function DashboardActiveResources() {
     })),
   ];
 
-  if (resources.length === 0) return null;
+  const visibleResources = resources.filter(r => ["Server", "Stack", "Procedure", "Action", "System"].includes(r.type));
+  if (visibleResources.length === 0) return null;
 
   return (
     <Section
@@ -214,7 +215,7 @@ export default function DashboardActiveResources() {
     >
       <DataTable
         tableKey="active-resources"
-        data={resources}
+        data={visibleResources}
         columns={[
           {
             accessorKey: "name",

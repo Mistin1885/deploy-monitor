@@ -1,0 +1,2 @@
+FROM nginx:stable-alpine
+COPY servicemonitor/gateway.conf.template /etc/nginx/templates/default.conf.template

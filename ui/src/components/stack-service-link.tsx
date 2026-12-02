@@ -34,7 +34,7 @@ export default function StackServiceLink({
   return (
     <Group
       renderRoot={(props) => (
-        <Link to={`/stacks/${id}/service/${_service}`} {...props} />
+        <Link to={`/deployments/${id}/service/${_service}`} {...props} />
       )}
       onClick={(e) => e.stopPropagation()}
       wrap="nowrap"

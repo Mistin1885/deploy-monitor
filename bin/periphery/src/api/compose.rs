@@ -442,6 +442,8 @@ impl Resolve<crate::api::Args> for ComposeUp {
     args: &crate::api::Args,
   ) -> anyhow::Result<DeployStackResponse> {
     let ComposeUp {
+      release_version,
+      build_version,
       mut stack,
       repo,
       services,
@@ -451,6 +453,26 @@ impl Resolve<crate::api::Args> for ComposeUp {
     } = self;
 
     let mut res = DeployStackResponse::default();
+    if let Some(version) = release_version {
+      if !services.is_empty() { anyhow::bail!("History deploy requires the complete deployment"); }
+      let (release, history, restored_services, deployed) = crate::stack::releases::restore(&stack, &version).await?;
+      res.release_history = Some(history);
+      res.services = restored_services;
+      res.deployed = deployed;
+      res.commit_hash = release.commit_hash;
+      res.deployed_release = deployed.then_some(release.version);
+      res.logs.push(if deployed { Log::simple("History Deploy", "Retained images deployed without build or pull".into()) }
+        else { Log::error("History Deploy", "Compose could not deploy the retained images. Check container status on the server.".into()) });
+      return Ok(res);
+    }
+    if build_version.is_some() && (!stack.config.run_build || !services.is_empty()) {
+      anyhow::bail!("Custom versions require Pre Build Images and a complete deployment");
+    }
+    if stack.config.run_build && services.is_empty() {
+      crate::stack::releases::validate(&stack, build_version.as_deref())?;
+    }
+    let mut resolved_config = String::new();
+
 
     let mut interpolator =
       Interpolator::new(None, &periphery_config().secrets);
@@ -599,6 +621,8 @@ impl Resolve<crate::api::Args> for ComposeUp {
         return Ok(res);
       }
 
+      resolved_config.clone_from(&config_log.stdout);
+
       // attach sanitized merged config in any case.
       res.merged_config =
         svi::replace_in_string(&config_log.stdout, &replacers).into();
@@ -672,7 +696,7 @@ impl Resolve<crate::api::Args> for ComposeUp {
       // Pull images before destroying to minimize downtime.
       // If this fails, do not continue.
       let command = format!(
-        "{docker_compose} -p {project_name} -f {file_args}{env_file_args} pull{service_args}",
+        "{docker_compose} -p {project_name} -f {file_args}{env_file_args} pull --ignore-buildable{service_args}",
       );
       let (command, wrapped) = match maybe_wrap_command(
         command,
@@ -710,6 +734,22 @@ impl Resolve<crate::api::Args> for ComposeUp {
       }
     }
 
+
+    let mut release_snapshot = None;
+    if stack.config.run_build && services.is_empty() {
+      let hash = if !stack.config.repo.is_empty() || repo.is_some() {
+        let output = tokio::process::Command::new("git").args(["rev-parse", "HEAD"]).current_dir(&run_directory).output().await?;
+        output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+      } else { None };
+      let (release, history, snapshot) = crate::stack::releases::capture(
+        &stack, &resolved_config, build_version.as_deref(), hash,
+      ).await?;
+      res.commit_hash = release.commit_hash.clone();
+      res.release_history = Some(history);
+      res.deployed_release = Some(release.version);
+      release_snapshot = Some(snapshot);
+    }
+
     if stack.config.destroy_before_deploy
       // Also check if project name changed, which also requires taking down.
       || last_project_name != project_name
@@ -723,9 +763,11 @@ impl Resolve<crate::api::Args> for ComposeUp {
 
     // Run compose up
     let extra_args = format_extra_args(&stack.config.extra_args);
-    let command = format!(
-      "{docker_compose} -p {project_name} -f {file_args}{env_file_args} up -d{extra_args}{service_args}",
-    );
+    let command = if let Some(snapshot) = release_snapshot {
+      format!("{docker_compose} -p {project_name} -f {} up -d --no-build --pull never{extra_args}", escape(snapshot.to_string_lossy()))
+    } else {
+      format!("{docker_compose} -p {project_name} -f {file_args}{env_file_args} up -d{extra_args}{service_args}")
+    };
     let (command, _) = match maybe_wrap_command(
       command,
       &compose_cmd_wrapper,

@@ -88,6 +88,10 @@ pub struct PruneSystem {}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DeployStackResponse {
+  #[serde(default)]
+  pub release_history: Option<Vec<komodo_client::entities::stack::StackRelease>>,
+  #[serde(default)]
+  pub deployed_release: Option<String>,
   /// If any of the required files are missing, they will be here.
   pub missing_files: Vec<String>,
   /// The logs produced by the deploy

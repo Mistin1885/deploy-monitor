@@ -1,3 +1,4 @@
+import { publicExecution, executionLabel } from "@/lib/product";
 import ResourceTypeSelector from "@/components/resource-type-selector";
 import { useUpdateDetails } from "@/components/updates/details";
 import UserAvatar from "@/components/user-avatar";
@@ -108,9 +109,9 @@ export default function Updates() {
             data={(type
               ? OPERATIONS_BY_RESOURCE[type]
               : Object.values(Types.Operation).filter(
-                  (o) => o !== Types.Operation.None,
+                  (o) => o !== Types.Operation.None && publicExecution(o),
                 )
-            )?.map((value) => ({ value, label: fmtUpperCamelcase(value) }))}
+            )?.map((value) => ({ value, label: fmtUpperCamelcase(executionLabel(value)) }))}
             w={{ base: "100%", xs: 250 }}
             searchable
             clearable
@@ -182,7 +183,7 @@ export default function Updates() {
                       : undefined;
                 return (
                   <Group gap="xs" wrap="nowrap">
-                    <Text>{fmtUpperCamelcase(row.original.operation)}</Text>
+                    <Text>{fmtUpperCamelcase(executionLabel(row.original.operation))}</Text>
                     {more && <Text c="dimmed">{more}</Text>}
                   </Group>
                 );

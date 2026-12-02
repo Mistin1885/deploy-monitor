@@ -39,7 +39,7 @@ import HashCompare from "@/components/hash-compare";
 import StackUpdateAvailable from "./update-available";
 import ResourceHeader from "../header";
 import BatchExecutions from "@/resources/batch-executions";
-import NewResourceWithDeployTarget from "../new-with-deploy-target";
+import NewDeployment from "./new";
 import { hexColorByIntention } from "mogh_ui";
 
 export function useStack(
@@ -105,9 +105,9 @@ export const StackComponents: RequiredResourceComponents<
     ];
   },
 
-  Description: () => <>Deploy docker compose files.</>,
+  Description: () => <>Connect a repository or image, build, deploy and manage versions in one place.</>,
 
-  New: (props) => <NewResourceWithDeployTarget type="Stack" {...props} />,
+  New: (props) => <NewDeployment serverId={props.serverId} />,
 
   BatchExecutions: () => (
     <BatchExecutions

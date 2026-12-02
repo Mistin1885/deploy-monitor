@@ -20,25 +20,12 @@ export type UsableResourceTarget = Exclude<
 >;
 export type UsableResource = Exclude<Types.ResourceTarget["type"], "System">;
 
-export const RESOURCE_TARGETS = [
-  "Server",
-  "Swarm",
-  "Stack",
-  "Deployment",
-  "Build",
-  "Repo",
-  "Procedure",
-  "Action",
-  "Builder",
-  "Alerter",
-  "ResourceSync",
-] as const;
-
-export const SETTINGS_RESOURCES: UsableResource[] = ["Builder", "Alerter"];
-
-export const SIDEBAR_RESOURCES: UsableResource[] = RESOURCE_TARGETS.filter(
-  (target) => !SETTINGS_RESOURCES.includes(target),
-);
+// Public UI catalog. Internal resource identifiers remain stable for stored data.
+export const RESOURCE_TARGETS: readonly UsableResource[] = [
+  "Server", "Stack", "Procedure", "Action", "Alerter",
+];
+export const SETTINGS_RESOURCES: UsableResource[] = ["Alerter"];
+export const SIDEBAR_RESOURCES: UsableResource[] = ["Server", "Stack", "Procedure", "Action"];
 
 export const ResourceComponents: {
   [key in UsableResource]: RequiredResourceComponents;

@@ -309,6 +309,8 @@ impl StackExecution for DeployStack {
     let user = git_webhook_user().to_owned();
     if stack.config.webhook_force_deploy {
       let req = ExecuteRequest::DeployStack(DeployStack {
+        release_version: None,
+        build_version: None,
         stack: stack.id,
         services: Vec::new(),
         stop_time: None,

@@ -57,6 +57,8 @@ impl super::BatchExecute for BatchDeployStack {
   type Resource = Stack;
   fn single_request(stack: String) -> ExecuteRequest {
     ExecuteRequest::DeployStack(DeployStack {
+      release_version: None,
+      build_version: None,
       stack,
       services: Vec::new(),
       stop_time: None,
@@ -119,8 +121,14 @@ impl Resolve<ExecuteArgs> for DeployStack {
     .await?;
 
     swarm_or_server.verify_has_target()?;
+    if self.release_version.is_some() && self.build_version.is_some() {
+      return Err(anyhow::anyhow!("Choose either a retained version or a new build version").into());
+    }
+    if !stack.config.swarm_id.is_empty() && (self.release_version.is_some() || self.build_version.is_some()) {
+      return Err(anyhow::anyhow!("Version history requires a Server deployment").into());
+    }
 
-    let mut repo = if !stack.config.files_on_host
+    let mut repo = if self.release_version.is_none() && !stack.config.files_on_host
       && !stack.config.linked_repo.is_empty()
     {
       crate::resource::get::<Repo>(&stack.config.linked_repo)
@@ -153,19 +161,18 @@ impl Resolve<ExecuteArgs> for DeployStack {
       ))
     }
 
-    let git_token =
-      stack_git_token(&mut stack, repo.as_mut()).await?;
+    let git_token = if self.release_version.is_some() { None } else { stack_git_token(&mut stack, repo.as_mut()).await? };
 
-    let registry_token = crate::helpers::registry_token(
+    let registry_token = if self.release_version.is_some() { None } else { crate::helpers::registry_token(
       &stack.config.registry_provider,
       &stack.config.registry_account,
     ).await.with_context(
       || format!("Failed to get registry token in call to db. Stopping run. | {} | {}", stack.config.registry_provider, stack.config.registry_account),
-    )?;
+    )? };
 
     // interpolate variables / secrets, returning the sanitizing replacers to send to
     // periphery so it may sanitize the final command for safe logging (avoids exposing secret values)
-    let secret_replacers = if !stack.config.skip_secret_interp {
+    let secret_replacers = if self.release_version.is_none() && !stack.config.skip_secret_interp {
       let VariablesAndSecrets { variables, secrets } =
         get_variables_and_secrets().await?;
 
@@ -186,6 +193,8 @@ impl Resolve<ExecuteArgs> for DeployStack {
     };
 
     let DeployStackResponse {
+      release_history,
+      deployed_release,
       logs,
       deployed,
       services,
@@ -214,6 +223,8 @@ impl Resolve<ExecuteArgs> for DeployStack {
         periphery_client(server)
           .await?
           .request(ComposeUp {
+            release_version: self.release_version,
+            build_version: self.build_version,
             stack: stack.clone(),
             services: self.services,
             repo,
@@ -272,6 +283,8 @@ impl Resolve<ExecuteArgs> for DeployStack {
       };
 
       let info = StackInfo {
+        release_history: release_history.unwrap_or(stack.info.release_history),
+        deployed_release: if deployed { deployed_release } else { stack.info.deployed_release },
         missing_files,
         deployed_project_name: project_name.into(),
         deployed_services,
@@ -445,6 +458,8 @@ impl Resolve<ExecuteArgs> for DeployStackIfChanged {
         update.id = add_update_without_send(&update).await?;
 
         DeployStack {
+          release_version: None,
+          build_version: None,
           stack: stack.name,
           services: Vec::new(),
           stop_time: self.stop_time,
@@ -579,6 +594,8 @@ async fn deploy_services(
   // but also has not been created on database.
   // Setup a new update here.
   let req = ExecuteRequest::DeployStack(DeployStack {
+    release_version: None,
+    build_version: None,
     stack,
     services,
     stop_time: None,

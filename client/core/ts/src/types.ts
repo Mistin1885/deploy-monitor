@@ -2766,7 +2766,18 @@ export interface StackRemoteFileContents {
 	requires?: StackFileRequires;
 }
 
+export interface StackRelease {
+  version: string;
+  sequence: number;
+  created_at: number;
+  commit_hash?: string;
+  server_id: string;
+  images: Record<string, string>;
+}
+
 export interface StackInfo {
+  release_history?: StackRelease[];
+  deployed_release?: string;
 	/**
 	 * If any of the expected compose / additional files are missing in the repo,
 	 * they will be stored here.
@@ -7637,6 +7648,8 @@ export interface Deploy {
 
 /** Deploys the target stack. `docker compose up`. Response: [Update] */
 export interface DeployStack {
+  release_version?: string;
+  build_version?: string;
 	/** Id or name */
 	stack: string;
 	/**

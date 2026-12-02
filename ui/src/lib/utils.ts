@@ -137,6 +137,8 @@ export function termMatchesTypeKeyword(keyword: string, term: string) {
 }
 
 export function usableResourcePath(resource: UsableResource) {
+  if (resource === "Stack") return "deployments";
+  if (resource === "Deployment") return "legacy-deployments";
   if (resource === "ResourceSync") return "resource-syncs";
   return `${resource.toLowerCase()}s`;
 }
@@ -266,7 +268,7 @@ export function terminalLink({
     case "Container":
       return `/servers/${target.params.server}/container/${target.params.container}/terminal/${name}`;
     case "Stack":
-      return `/stacks/${target.params.stack}/service/${target.params.service}/terminal/${name}`;
+      return `/deployments/${target.params.stack}/service/${target.params.service}/terminal/${name}`;
     case "Deployment":
       return `/deployments/${target.params.deployment}/terminal/${name}`;
   }
@@ -324,6 +326,6 @@ export function parseVersion(version: string): Types.Version {
 
 /** Crumb linking to the list page for a resource type, eg. `Servers` -> /servers */
 export function resourceTypeCrumb(type: UsableResource): Crumb {
-  const name = type === "ResourceSync" ? "Resource Sync" : type;
+  const name = type === "Stack" ? "Deployment" : type === "ResourceSync" ? "Resource Sync" : type;
   return { label: `${name}s`, to: `/${usableResourcePath(type)}` };
 }

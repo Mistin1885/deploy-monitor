@@ -1,3 +1,4 @@
+import LegacyDeploymentImport from "@/resources/stack/legacy";
 import { useState } from "react";
 import { useResourceParamType, useSetTitle, useTagsFilter } from "@/lib/hooks";
 import { ResourceComponents, UsableResource } from "@/resources";
@@ -13,7 +14,7 @@ export default function Resources({ _type }: { _type?: UsableResource }) {
   const __type = useResourceParamType()!;
   const type = _type ? _type : __type;
 
-  const name = type === "ResourceSync" ? "Resource Sync" : type;
+  const name = type === "Stack" ? "Deployment" : type === "ResourceSync" ? "Resource Sync" : type;
   useSetTitle(name + "s");
 
   const [query, setQuery] = useState<Types.ResourceQuery<any>>({});
@@ -38,6 +39,7 @@ export default function Resources({ _type }: { _type?: UsableResource }) {
         </Group>
       }
     >
+      {type === "Stack" && <LegacyDeploymentImport />}
       <ResourceTable
         type={type}
         onQueryChange={setQuery}

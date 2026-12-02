@@ -19,12 +19,12 @@ export default function Settings() {
   const currentView =
     (view === "Users" || view === "Providers") && !user?.admin
       ? "Variables"
-      : view;
+      : view === "Builders" ? "Variables" : view;
   return (
     <Stack gap="xl" mb="50vh">
       <SettingsCoreInfo />
       <MobileFriendlyTabs
-        value={view}
+        value={currentView}
         onValueChange={setView as any}
         actions={currentView === "Variables" && <ExportToml includeVariables />}
         tabsProps={{ color: "green" }}
@@ -38,11 +38,6 @@ export default function Settings() {
             value: "Tags",
             content: <SettingsTags />,
             icon: ICONS.Tag,
-          },
-          {
-            value: "Builders",
-            content: <Resources _type="Builder" />,
-            icon: ICONS.Builder,
           },
           {
             value: "Alerters",

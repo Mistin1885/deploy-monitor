@@ -44,7 +44,7 @@ export default function AwsBuilderConfig({ id }: { id: string }) {
               },
               ami_id: {
                 description:
-                  "Create an AMI with Docker and Komodo Periphery installed.",
+                  "Create an AMI with Docker and BU18-RD2 Periphery installed.",
                 placeholder: "Input AMI ID",
               },
               volume_gb: {

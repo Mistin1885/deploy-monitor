@@ -54,7 +54,7 @@ function getBuildMode(
 
 export const DEFAULT_BUILD_DOCKERFILE_CONTENTS = `## Add your dockerfile here
 FROM debian:stable-slim
-RUN echo 'Hello Komodo'
+RUN echo 'Hello BU18-RD2'
 `;
 
 export default function BuildConfig({
@@ -561,7 +561,7 @@ export default function BuildConfig({
         ...generalCommon,
         {
           label: "Webhooks",
-          description: `Copy the webhook given here, and configure your ${webhookIntegration}-style repo provider to send webhooks to Komodo`,
+          description: `Copy the webhook given here, and configure your ${webhookIntegration}-style repo provider to send webhooks to BU18-RD2`,
           contentHidden: !show.webhooks,
           actions: (
             <ShowHideButton

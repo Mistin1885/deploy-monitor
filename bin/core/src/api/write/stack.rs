@@ -647,6 +647,8 @@ impl Resolve<WriteArgs> for RefreshStackCache {
     };
 
     let info = StackInfo {
+      release_history: stack.info.release_history.clone(),
+      deployed_release: stack.info.deployed_release.clone(),
       missing_files,
       deployed_services: stack.info.deployed_services.clone(),
       deployed_project_name: stack.info.deployed_project_name.clone(),
@@ -664,11 +666,15 @@ impl Resolve<WriteArgs> for RefreshStackCache {
     let info = to_document(&info)
       .context("failed to serialize stack info to bson")?;
 
+    // Cache refresh must not overwrite version history written by a concurrent build.
+    let fields: database::mungos::mongodb::bson::Document = info.into_iter()
+      .filter(|(key, _)| key != "release_history" && key != "deployed_release")
+      .map(|(key, value)| (format!("info.{key}"), value)).collect();
     db_client()
       .stacks
       .update_one(
         doc! { "name": &stack.name },
-        doc! { "$set": { "info": info } },
+        doc! { "$set": fields },
       )
       .await
       .context("failed to update stack info on db")?;
@@ -987,6 +993,8 @@ pub async fn check_stack_for_update_inner(
   let run = async move {
     match execute::inner_handler(
       ExecuteRequest::DeployStack(DeployStack {
+        release_version: None,
+        build_version: None,
         stack: stack.id.clone(),
         services: deploy_services,
         stop_time: None,

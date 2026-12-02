@@ -10,6 +10,7 @@ import { usableResourcePath } from "@/lib/utils";
 import {
   RequiredResourceComponents,
   ResourceComponents,
+  SIDEBAR_RESOURCES,
   UsableResource,
 } from "@/resources";
 import { ICONS } from "@/lib/icons";
@@ -28,11 +29,11 @@ export default function DashboardTables() {
 
   const Tables = useMemo(
     () =>
-      Object.entries(ResourceComponents).map(([type, RC]) => (
+      SIDEBAR_RESOURCES.map((type) => (
         <TableSection
           key={type}
           type={type as UsableResource}
-          RC={RC}
+          RC={ResourceComponents[type]}
           terms={terms}
         />
       )),
@@ -118,7 +119,7 @@ function TableSection({
             <Link to={`/${usableResourcePath(type)}`} {...props} />
           )}
         >
-          {type + "s"}
+          {type === "Stack" ? "Deployments" : type + "s"}
         </Text>
       }
       titleRight={

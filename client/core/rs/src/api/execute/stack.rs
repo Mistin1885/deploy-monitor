@@ -32,6 +32,14 @@ pub fn deploy_stack() {}
 #[response(Update)]
 #[error(mogh_error::Error)]
 pub struct DeployStack {
+  /// Deploy an existing immutable version without cloning, building or pulling.
+  #[serde(default)]
+  #[arg(long)]
+  pub release_version: Option<String>,
+  /// Optional label for the next successful full build (for example 2.1.0).
+  #[serde(default)]
+  #[arg(long)]
+  pub build_version: Option<String>,
   /// Id or name
   pub stack: String,
   /// Filter to only deploy specific services.

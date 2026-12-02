@@ -31,7 +31,7 @@ export default function ResourceDescription({
 
   return (
     <TextUpdateModal
-      title={`Update ${fmtUpperCamelcase(type)} Description`}
+      title={`Update ${fmtUpperCamelcase(type === "Stack" ? "Deployment" : type)} Description`}
       placeholder="Set Description"
       value={resource?.description}
       onUpdate={(description) =>

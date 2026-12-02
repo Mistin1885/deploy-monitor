@@ -1,0 +1,118 @@
+# ServiceMonitor deployment from deploy-monitor
+
+The application source is `Mistin1885/deploy-monitor`. This directory owns the
+maintained deployment scripts, Dockerfile and Compose configuration. The sibling
+`komodo-bootstrap/` only forwards to these files. The old `komodo/` checkout is
+not a build source. Bootstrap never clones, resets, switches branches or applies
+historical patches to this fork.
+
+From the ServiceMonitor workspace:
+
+```bash
+bash komodo-bootstrap/bootstrap.sh --prepare-only
+bash komodo-bootstrap/manage.sh source
+bash komodo-bootstrap/manage.sh config
+bash komodo-bootstrap/bootstrap.sh
+bash komodo-bootstrap/manage.sh status
+```
+
+Or, from this repository, use `bash servicemonitor/bootstrap.sh` and
+`bash servicemonitor/manage.sh status`. The `up`, `up-source`, and `start` commands
+all build and reconcile containers using this fork. `--source` is retained as an
+alias for the default full-source build. Use `stop` to stop without removing data.
+Use the scripts rather than running Compose against the compatibility symlinks:
+relative build paths are anchored to this directory by the management script.
+
+The build context is the repository root. Both Core (including CLI and UI) and
+Periphery are compiled from it. Official 2.3.4 images provide runtime dependencies;
+their application binaries are replaced by fork-built binaries. Build labels
+record the source URL and revision, including a dirty marker for local changes.
+`source` reports configured source, not the provenance of a running container.
+Inspect running containers' Compose config-file labels and image revision labels
+to verify which checkout was actually deployed.
+
+Preparation preserves an existing `.env`. On first migration it copies the old
+`komodo/servicemonitor/.env` privately if present; otherwise it generates credentials.
+Credentials are never printed. The Compose project name `servicemonitor-komodo`,
+volume names and existing runtime paths are retained to preserve database and keys.
+The UI is available on the host LAN address and localhost at port 9120 through
+the allowlisted gateway described below. MongoDB publishes no host port.
+Do not run the old checkout's management commands after switching deployments.
+
+Changing these files does not migrate an already running service. Verify version
+compatibility and back up the database before replacing an existing deployment:
+the fork may differ from the former pinned upstream version. Historical UI changes
+are not automatically ported. A successful configuration check does not mean a
+Docker image has built or a service has started.
+
+## Stop or recreate services
+
+Use the same management entry point for both the former deployment and the fork:
+
+```bash
+# Stop containers without removing them.
+bash komodo-bootstrap/manage.sh stop
+
+# Stop and remove project containers and network; retain volumes and images.
+bash komodo-bootstrap/manage.sh down
+
+# Rebuild and start using deploy-monitor.
+bash komodo-bootstrap/bootstrap.sh --source
+```
+
+The management script explicitly targets the existing `servicemonitor-komodo`
+Compose project, so `down` also removes containers created by the old `--source`
+setup using that project name. It does not remove unrelated Compose projects.
+Database/key volumes, runtime files and credentials are retained. Extra arguments
+such as `-v` are rejected. Run `bootstrap.sh --prepare-only` first if the new
+configuration has not yet been prepared.
+
+## BU18-RD2 LAN entry point
+
+The active deployment now includes a Linux **host-network gateway**. Its default
+public port is `KOMODO_PORT=9120`, bound on host interfaces with an explicit peer-IP
+allowlist: `127.0.0.1`, `::1`, `10.255.0.0/16`; everything else receives 403.
+Core itself is published only at `127.0.0.1:${BU18_CORE_PORT:-19120}`. MongoDB and
+Periphery still have no host ports. Ensure both ports are free before starting.
+
+The gateway uses the actual TCP peer, never a caller-controlled forwarding header.
+WebSockets and terminals are proxied. Incoming `/listener` requests return 404 at
+both the gateway and Core. Do not attach a public tunnel or untrusted local proxy:
+such a proxy would make its requests appear to originate from the trusted host.
+The allowlist does not replace authentication or protect against trusted-LAN users.
+
+Run `bash komodo-bootstrap/manage.sh verify` from the parent directory after a
+successful deployment. It checks running images, local UI/API, disabled webhook
+routes, and rejection of a Docker-network peer, including forged proxy headers.
+Verify the 10.255 path from another machine separately; local checks cannot prove
+remote routing or host firewall configuration.
+
+## Deployment versions
+
+New deployments enable Pre Build Images. Existing stored preferences are retained.
+Full builds keep five image sets with sequential semantic versions and optional
+custom versions. Only successfully captured sets consume a version. Partial-service
+deployments do not create a full version. Image-only Compose applications retain
+the selected images without requiring a Dockerfile.
+
+Periphery stores private resolved Compose snapshots and history under
+`$PERIPHERY_ROOT_DIRECTORY/release-history/<stack-id>/`. Directories use 0700,
+files 0600; snapshots can contain resolved secrets and must be backed up privately.
+Only metadata (version, commit, server, image tags and time) is sent to Core.
+Each retained tag is checked against its original image ID before restoration.
+History deploys use saved settings and images, with no Git fetch, build, pull, or
+pre/post-deployment hooks. Database contents and bind-mounted files are not rolled
+back. Changing the target server or project name requires migration, not a direct
+history restore. Avoid external image pruning of retained releases.
+
+The guide at `docs/user-guide-zh-TW.html` is generated with
+`python3 servicemonitor/docs/build_guide.py` from the repository root. Browser
+verification status is recorded explicitly; screenshots are embedded from the
+`docs/screenshots/` directory only after actual UI verification.
+# Internal port conflicts
+
+Startup checks the private Core port before replacing containers. If it is already
+used by another service, the script selects an available loopback port from
+19121–19220 and saves `BU18_CORE_PORT` in the existing `.env`. Credentials and the
+public port (normally 9120) are preserved. Do not stop unrelated containers to free
+the old port. Run `bash komodo-bootstrap/manage.sh verify` after deployment.

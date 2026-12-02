@@ -15,7 +15,7 @@ export default function RepoLinkedResourcesSection({
 }: RepoLinkedResourcesSectionProps) {
   return (
     <Section gap="lg" {...sectionProps}>
-      <Section title="Stacks" icon={<ICONS.Stack size="1.3rem" />}>
+      <Section title="Deployments" icon={<ICONS.Stack size="1.3rem" />}>
         <ResourceTable
           type="Stack"
           newProps={{ repoId }}

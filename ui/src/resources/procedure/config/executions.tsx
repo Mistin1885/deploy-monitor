@@ -842,7 +842,7 @@ export const PROCEDURE_EXECUTIONS: ProcedureExecutions = {
           <Modal
             opened={opened}
             onClose={close}
-            title="Run Stack Service"
+            title="Run Deployment Service"
             size="lg"
           >
             <Stack gap="lg">

@@ -222,6 +222,8 @@ export function useDebouncedTermSearch(props?: {
 export function useResourceParamType() {
   const type = useParams().type;
   if (!type) return undefined;
+  if (type === "deployments" || type === "stacks") return "Stack";
+  if (type === "legacy-deployments") return "Deployment";
   if (type === "resource-syncs") return "ResourceSync";
   return (type[0].toUpperCase() + type.slice(1, -1)) as UsableResource;
 }
@@ -339,24 +341,7 @@ export function useAllResources(
   enabled?: boolean,
 ): ResourceMap {
   return {
-    Swarm: useRead(
-      "ListSwarms",
-      {
-        query: {
-          terms: terms?.filter(
-            (term) => !termMatchesTypeKeyword("swarms", term),
-          ),
-        },
-        limit,
-      },
-      {
-        refetchInterval,
-        enabled,
-        // Keep the previous results visible while fetching after a search
-        // change to prevent resource flashing.
-        placeholderData: keepPreviousData,
-      },
-    ).data,
+    Swarm: undefined,
     Server: useRead(
       "ListServers",
       {
@@ -374,49 +359,16 @@ export function useAllResources(
       {
         query: {
           terms: terms?.filter(
-            (term) => !termMatchesTypeKeyword("stacks", term),
+            (term) => !termMatchesTypeKeyword("stacks", term) && !termMatchesTypeKeyword("deployments", term),
           ),
         },
         limit,
       },
       { refetchInterval, enabled, placeholderData: keepPreviousData },
     ).data,
-    Deployment: useRead(
-      "ListDeployments",
-      {
-        query: {
-          terms: terms?.filter(
-            (term) => !termMatchesTypeKeyword("deployments", term),
-          ),
-        },
-        limit,
-      },
-      { refetchInterval, enabled, placeholderData: keepPreviousData },
-    ).data,
-    Build: useRead(
-      "ListBuilds",
-      {
-        query: {
-          terms: terms?.filter(
-            (term) => !termMatchesTypeKeyword("builds", term),
-          ),
-        },
-        limit,
-      },
-      { refetchInterval, enabled, placeholderData: keepPreviousData },
-    ).data,
-    Repo: useRead(
-      "ListRepos",
-      {
-        query: {
-          terms: terms?.filter(
-            (term) => !termMatchesTypeKeyword("repos", term),
-          ),
-        },
-        limit,
-      },
-      { refetchInterval, enabled, placeholderData: keepPreviousData },
-    ).data,
+    Deployment: undefined,
+    Build: undefined,
+    Repo: undefined,
     Procedure: useRead(
       "ListProcedures",
       {
@@ -441,18 +393,7 @@ export function useAllResources(
       },
       { refetchInterval, enabled, placeholderData: keepPreviousData },
     ).data,
-    Builder: useRead(
-      "ListBuilders",
-      {
-        query: {
-          terms: terms?.filter(
-            (term) => !termMatchesTypeKeyword("builders", term),
-          ),
-        },
-        limit,
-      },
-      { refetchInterval, enabled, placeholderData: keepPreviousData },
-    ).data,
+    Builder: undefined,
     Alerter: useRead(
       "ListAlerters",
       {
@@ -465,22 +406,11 @@ export function useAllResources(
       },
       { refetchInterval, enabled, placeholderData: keepPreviousData },
     ).data,
-    ResourceSync: useRead(
-      "ListResourceSyncs",
-      {
-        query: {
-          terms: terms?.filter(
-            (term) => !termMatchesTypeKeyword("syncs", term),
-          ),
-        },
-        limit,
-      },
-      { refetchInterval, enabled, placeholderData: keepPreviousData },
-    ).data,
+    ResourceSync: undefined,
   };
 }
 
-// Returns true if Komodo has no resources.
+// Returns true if BU18-RD2 has no resources.
 export function useNoResources() {
   const resources = useAllResources();
   for (const target of RESOURCE_TARGETS) {
@@ -508,8 +438,7 @@ export function usePushRecentlyViewed({ type, id }: Types.ResourceTarget) {
 }
 
 export function useSetTitle(more?: string) {
-  const info = useRead("GetCoreInfo", {}).data;
-  const title = more ? `${more} | ${info?.title}` : info?.title;
+  const title = more ? `${more} | BU18-RD2` : "BU18-RD2";
   useEffect(() => {
     if (title) {
       document.title = title;

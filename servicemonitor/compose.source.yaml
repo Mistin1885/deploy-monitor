@@ -1,0 +1,2 @@
+# Compatibility override: the default build already compiles fork sources.
+services: {}

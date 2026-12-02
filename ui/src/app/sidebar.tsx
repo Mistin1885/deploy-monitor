@@ -31,12 +31,6 @@ const Sidebar = ({ close }: { close: () => void }) => {
             to="/terminals"
             {...linkProps}
           />
-          <SidebarLink
-            label="Stats"
-            icon={<ICONS.Stats size="1rem" />}
-            to="/stats"
-            {...linkProps}
-          />
 
           <Divider
             label={
@@ -52,7 +46,7 @@ const Sidebar = ({ close }: { close: () => void }) => {
             return (
               <SidebarLink
                 key={type}
-                label={type === "ResourceSync" ? "Syncs" : type + "s"}
+                label={type === "Stack" ? "Deployments" : type + "s"}
                 icon={<Icon size="1rem" />}
                 to={`/${usableResourcePath(type)}`}
                 {...linkProps}

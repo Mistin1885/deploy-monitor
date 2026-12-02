@@ -27,7 +27,7 @@ export default function SettingsCoreInfo() {
           px="lg"
           py="0.5rem"
         >
-          {info?.title}
+          BU18-RD2
         </Text>
       </Box>
 

@@ -1,0 +1,114 @@
+name: servicemonitor-komodo
+
+services:
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    labels:
+      komodo.skip: "true"
+    command: --quiet --wiredTigerCacheSizeGB 0.25
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${KOMODO_DATABASE_USERNAME:?Run prepare first}
+      MONGO_INITDB_ROOT_PASSWORD: ${KOMODO_DATABASE_PASSWORD:?Run prepare first}
+    volumes:
+      - mongo-data:/data/db
+      - mongo-config:/data/configdb
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand('ping').ok ? 0 : 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  core:
+    image: servicemonitor/deploy-monitor-core:local
+    build:
+      context: ..
+      dockerfile: servicemonitor/Dockerfile
+      target: core
+      args:
+        SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
+    init: true
+    restart: unless-stopped
+    labels:
+      komodo.skip: "true"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${BU18_CORE_PORT:-19120}:9120"
+    environment:
+      TZ: Asia/Taipei
+      KOMODO_HOST: ${KOMODO_HOST:-http://127.0.0.1:9120}
+      KOMODO_TITLE: BU18-RD2
+      KOMODO_DATABASE_ADDRESS: mongo:27017
+      KOMODO_DATABASE_USERNAME: ${KOMODO_DATABASE_USERNAME}
+      KOMODO_DATABASE_PASSWORD: ${KOMODO_DATABASE_PASSWORD}
+      KOMODO_PERIPHERY_PUBLIC_KEY: file:/config/keys/periphery.pub
+      KOMODO_FIRST_SERVER_NAME: ${KOMODO_FIRST_SERVER_NAME:-Local}
+      KOMODO_LOCAL_AUTH: "true"
+      KOMODO_INIT_ADMIN_USERNAME: ${KOMODO_INIT_ADMIN_USERNAME:-admin}
+      KOMODO_INIT_ADMIN_PASSWORD: ${KOMODO_INIT_ADMIN_PASSWORD:?Run prepare first}
+      KOMODO_JWT_SECRET: ${KOMODO_JWT_SECRET:?Run prepare first}
+      KOMODO_WEBHOOK_SECRET: ${KOMODO_WEBHOOK_SECRET:?Run prepare first}
+      KOMODO_DISABLE_USER_REGISTRATION: "false"
+      KOMODO_ENABLE_NEW_USERS: "false"
+      KOMODO_DISABLE_NON_ADMIN_CREATE: "false"
+      KOMODO_DISABLE_INIT_RESOURCES: "false"
+      KOMODO_DISABLE_CONFIRM_DIALOG: "false"
+      KOMODO_MONITORING_INTERVAL: 15-sec
+      KOMODO_RESOURCE_POLL_INTERVAL: 1-hr
+    volumes:
+      - keys:/config/keys
+      - ${SERVICE_MONITOR_DATA_DIR:?Run prepare first}/backups:/backups
+      - ${SERVICE_MONITOR_DATA_DIR}/syncs:/syncs
+
+  periphery:
+    image: servicemonitor/deploy-monitor-periphery:local
+    build:
+      context: ..
+      dockerfile: servicemonitor/Dockerfile
+      target: periphery
+      args:
+        SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
+    init: true
+    restart: unless-stopped
+    labels:
+      komodo.skip: "true"
+    depends_on:
+      - core
+    environment:
+      TZ: Asia/Taipei
+      PERIPHERY_CORE_ADDRESS: ws://core:9120
+      PERIPHERY_CONNECT_AS: ${KOMODO_FIRST_SERVER_NAME:-Local}
+      PERIPHERY_CORE_PUBLIC_KEYS: file:/config/keys/core.pub
+      PERIPHERY_ROOT_DIRECTORY: ${PERIPHERY_ROOT_DIRECTORY:?Run prepare first}
+      PERIPHERY_DISABLE_TERMINALS: "false"
+      PERIPHERY_DISABLE_CONTAINER_TERMINALS: "false"
+      PERIPHERY_INCLUDE_DISK_MOUNTS: /etc/hostname
+    volumes:
+      - keys:/config/keys
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /proc:/proc:ro
+      - ${PERIPHERY_ROOT_DIRECTORY}:${PERIPHERY_ROOT_DIRECTORY}
+
+  gateway:
+    image: servicemonitor/deploy-monitor-gateway:local
+    build:
+      context: ..
+      dockerfile: servicemonitor/Dockerfile.gateway
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      - core
+    environment:
+      BU18_PORT: ${KOMODO_PORT:-9120}
+      BU18_CORE_PORT: ${BU18_CORE_PORT:-19120}
+      NGINX_ENVSUBST_FILTER: ^BU18_
+    labels:
+      komodo.skip: "true"
+
+volumes:
+  mongo-data:
+  mongo-config:
+  keys:

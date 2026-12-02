@@ -110,6 +110,8 @@ pub async fn deploy_from_cache(
             }
             ResourceTarget::Stack(name) => {
               let req = ExecuteRequest::DeployStack(DeployStack {
+                release_version: None,
+                build_version: None,
                 stack: name.to_string(),
                 services: Vec::new(),
                 stop_time: None,

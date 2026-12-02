@@ -266,7 +266,25 @@ pub enum StackState {
 #[typeshare]
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct StackRelease {
+  pub version: String,
+  pub sequence: u32,
+  pub created_at: i64,
+  pub commit_hash: Option<String>,
+  pub server_id: String,
+  pub images: std::collections::BTreeMap<String, String>,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct StackInfo {
+  /// The latest five complete, immutable image sets retained on the deployment server.
+  #[serde(default)]
+  pub release_history: Vec<StackRelease>,
+  #[serde(default)]
+  pub deployed_release: Option<String>,
+
   /// If any of the expected compose / additional files are missing in the repo,
   /// they will be stored here.
   #[serde(default)]
@@ -382,8 +400,9 @@ pub struct StackConfig {
   /// Combine with build_extra_args for custom behaviors.
   ///
   /// Note. Not used in Swarm mode.
-  #[serde(default)]
-  #[builder(default)]
+  #[serde(default = "default_run_build")]
+  #[builder(default = "default_run_build()") ]
+  #[partial_default(default_run_build())]
   pub run_build: bool,
 
   /// Whether to poll for any updates to the images.
@@ -707,8 +726,10 @@ fn default_branch() -> String {
   String::from("main")
 }
 
+fn default_run_build() -> bool { true }
+
 fn default_webhook_enabled() -> bool {
-  true
+  false
 }
 
 fn default_send_alerts() -> bool {
@@ -744,7 +765,7 @@ impl Default for StackConfig {
       env_file_path: default_env_file_path(),
       additional_env_files: Default::default(),
       config_files: Default::default(),
-      run_build: Default::default(),
+      run_build: default_run_build(),
       destroy_before_deploy: Default::default(),
       build_extra_args: Default::default(),
       compose_cmd_wrapper: Default::default(),

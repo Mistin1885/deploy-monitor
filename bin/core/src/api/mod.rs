@@ -34,7 +34,9 @@ pub fn app() -> Router {
     .nest("/write", write::router())
     .nest("/execute", execute::router())
     .nest("/terminal", terminal::router())
-    .nest("/listener", listener::router())
+    // BU18-RD2: explicit rejection, including direct loopback requests to Core.
+    .route("/listener", axum::routing::any(|| async { axum::http::StatusCode::NOT_FOUND }))
+    .route("/listener/{*path}", axum::routing::any(|| async { axum::http::StatusCode::NOT_FOUND }))
     .nest("/ws", ws::router())
     .nest("/client", ts_client::router())
     .layer(memory_session_layer(config))

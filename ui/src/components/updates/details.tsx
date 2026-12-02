@@ -1,3 +1,4 @@
+import { executionLabel } from "@/lib/product";
 import { fmtVersion } from "@/lib/formatting";
 import { useRead } from "@/lib/hooks";
 import { useWebsocketMessages } from "@/lib/socket";
@@ -85,7 +86,7 @@ export function UpdateDetailsContent({ id }: { id: string }) {
       {/** HEADER */}
       <Group justify="space-between">
         <Text fz="h2">
-          {fmtUpperCamelcase(update.operation)}{" "}
+          {fmtUpperCamelcase(executionLabel(update.operation))}{" "}
           {!versionIsNone(update.version) && fmtVersion(update.version)}
         </Text>
         <ActionIcon size="lg" variant="filled" color="red" onClick={close}>

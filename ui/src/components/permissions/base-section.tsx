@@ -111,7 +111,7 @@ export default function BasePermissionsSection({
               return (
                 <Group gap="sm">
                   <RC.Icon />
-                  <Text>{row.original.type}</Text>
+                  <Text>{row.original.type === "Stack" ? "Deployment" : row.original.type}</Text>
                 </Group>
               );
             },

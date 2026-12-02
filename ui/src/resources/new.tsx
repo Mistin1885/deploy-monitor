@@ -69,7 +69,7 @@ export default function NewResource<Config>({
 
   return (
     <CreateModal
-      entityType={readableType ?? type}
+      entityType={readableType ?? (type === "Stack" ? "Deployment" : type)}
       onConfirm={onConfirm}
       disabled={false}
       loading={createPending || copyPending}

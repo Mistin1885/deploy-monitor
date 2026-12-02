@@ -152,7 +152,7 @@ export default function ResourceSelector({
           <Group gap="xs" wrap="nowrap">
             <Components.Icon id={selected} />
             <Text className="text-ellipsis">
-              {name || (placeholder ?? `Select ${fmtResourceType(type)}`)}
+              {name || (placeholder ?? `Select ${(type === "Stack" ? "Deployment" : fmtResourceType(type))}`)}
             </Text>
           </Group>
         </Button>
