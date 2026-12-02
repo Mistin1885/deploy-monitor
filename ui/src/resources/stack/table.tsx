@@ -1,6 +1,11 @@
 import { useResourceSelectionState } from "@/lib/hooks";
-import { DataTable, SortableHeader } from "mogh_ui";
-import { Group, BoxProps } from "@mantine/core";
+import { SortableHeader } from "mogh_ui";
+import { useState } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import ExpandableTable from "@/components/expandable-table";
+import DeploymentTableServices from "./table-services";
+import classes from "./table.module.scss";
+import { Group, BoxProps, ActionIcon, Text } from "@mantine/core";
 import { Types } from "komodo_client";
 import ResourceLink from "@/resources/link";
 import { StackComponents } from ".";
@@ -25,8 +30,15 @@ export default function StackTable({
 } & BoxProps) {
   const selectionState = useResourceSelectionState("Stack");
 
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const toggle = (id: string) => setExpanded((previous) => {
+    const next = new Set(previous);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+
   return (
-    <DataTable
+    <ExpandableTable
       {...boxProps}
       manualSorting={!!onServerSort}
       onSortingStateChange={
@@ -40,6 +52,9 @@ export default function StackTable({
       }
       tableKey="stack-table"
       data={resources}
+      rowKey={(deployment) => deployment.id}
+      renderDetails={(deployment) => expanded.has(deployment.id)
+        ? <DeploymentTableServices deployment={deployment} /> : null}
       selectOptions={{
         selectKey: ({ name }) => name,
         state: selectionState,
@@ -53,9 +68,17 @@ export default function StackTable({
           accessorKey: "name",
           cell: ({ row }) => {
             return (
-              <Group wrap="nowrap">
+              <Group wrap="nowrap" gap="sm">
+                <ActionIcon size="sm" variant="subtle" color="gray" className={classes.toggle}
+                  aria-label={`${expanded.has(row.original.id) ? "Collapse" : "Expand"} ${row.original.name} services`}
+                  aria-expanded={expanded.has(row.original.id)}
+                  aria-controls={expanded.has(row.original.id) ? `deployment-services-${row.original.id}` : undefined}
+                  onClick={() => toggle(row.original.id)}>
+                  {expanded.has(row.original.id) ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                </ActionIcon>
                 <ResourceLink type="Stack" id={row.original.id} />
                 <StackUpdateAvailable id={row.original.id} small />
+                <Text size="sm">{row.original.info.services.length} {row.original.info.services.length === 1 ? "service" : "services"}</Text>
               </Group>
             );
           },

@@ -3,6 +3,25 @@
 驗證日期：2026-12-02。以下區分已實際操作、程式檢查與尚未驗證的範圍。
 
 
+
+## Deployment hover styling — 2026-12-02 17:12 (Taipei)
+
+- Disabled inherited Mantine table hover highlighting only for the expandable deployment list. Parent and expanded detail rows retain their regular backgrounds.
+- Host run `20261202T091154Z-782ded6a` passed in 19.92 seconds. Source `926546377eb4710193231acd70161bb13a64fc2a-dirty`, SHA-256 `8cbb929559ef278ee29ce34df783b45f8fcf09be4d548bd20c8cb43e584b850a`.
+- Browser confirmed in dark and light themes that the expanded row matches `:hover` while its computed background remains transparent and `data-hover` is absent. Saved `screenshots/deployments-no-hover.jpg`. Build, tests and ingress verification passed.
+
+## Expandable deployment list — 2026-12-02 17:07 (Taipei)
+
+- Deployment rows show a service count and an accessible expand/collapse arrow. Detail rows show service name, state, image and published ports using existing status/port controls. Child services do not enter batch selection; polling observers mount only while expanded.
+- Preserved table sorting storage, server-side sort callbacks, search/filter integration and shared deployment selection. Normal text contrast is used for names, counts, labels, icons and empty port markers in both themes.
+- Fixed the pre-existing service-page guard to use the common resource-type mapping: `/deployments/:id/service/:service` now opens Deployment Service instead of rejecting the renamed route.
+- Local TypeScript/Vite build and 9 frontend tests passed. Host pipeline (15 CI tests, Docker builds and ingress verification) passed for final run `20261202T090610Z-a38849b8`, 18.32 seconds, completed at 17:06:30 Taipei.
+- Deployed source: `926546377eb4710193231acd70161bb13a64fc2a-dirty`; source SHA-256 `0d691a342d7aed77a23089a827538a6cb1d02d20326e8060e686519b183c6062`. UI/API 200, webhooks blocked, disallowed and spoofed peers 403. Documentation/screenshots were updated after deployment.
+- Browser: expanded actual `guide-demo-stack` with `web` and `worker`, both Running, busybox:1.37, published port 19120 for web and no public port for worker. Enter collapses, Space expands; selection survives expansion and sort interaction, select-all clears correctly, unmatched search shows No results. Clicking worker reaches its running service detail page.
+- Inspected final light/dark contrast and 390px viewport. Document width 375px; wide table scrolls within its own container. Saved actual screenshots and restored normal viewport/dark theme. No service execution, configuration write or Git push was performed during these checks.
+- Available live fixture contains one deployment with two services. Multi-deployment sort order, empty-source and API-failure branches were not simulated in the live service; source handling was reviewed. No claim of a second-machine LAN browser test.
+
+
 ## Unified source-file workflow — 2026-12-02 16:50 (Taipei)
 
 - Compose, Dockerfile and custom files now share the same local editor, reset, copy-content action and optional reviewed save. Add file creates a local draft only. Loading a draft from source explicitly adds tracking; missing tracked files still block deployment.

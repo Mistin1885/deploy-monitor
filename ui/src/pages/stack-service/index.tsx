@@ -9,7 +9,7 @@ import {
   StartStopStack,
 } from "@/resources/stack/executions";
 import { useStack } from "@/resources/stack";
-import { useContainerPortsMap, useRead, useSetTitle } from "@/lib/hooks";
+import { useContainerPortsMap, useRead, useSetTitle, useResourceParamType } from "@/lib/hooks";
 import { Types } from "komodo_client";
 import { containerStateIntention, swarmStateIntention } from "@/lib/color";
 import { ICONS } from "@/lib/icons";
@@ -33,15 +33,14 @@ const Executions: { [action: string]: IdServiceComponent } = {
 
 export default function StackService() {
   const {
-    type,
     id: stackId,
     service: serviceName,
   } = useParams() as {
-    type: string;
     id: string;
     service: string;
   };
-  if (type !== "stacks") {
+  const type = useResourceParamType();
+  if (type !== "Stack") {
     return (
       <Center h="50vh">
         <Text>This resource type does not have any services.</Text>
@@ -84,7 +83,7 @@ function StackServiceInner({
 
   return (
     <ResourceSubPage
-      entityTypeName="Stack Service"
+      entityTypeName="Deployment Service"
       parentType="Stack"
       parentId={stackId}
       name={serviceName}

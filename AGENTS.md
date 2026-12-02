@@ -45,6 +45,9 @@
 - Reuse Mantine/mogh_ui theme tokens and existing controls. Prefer compact source
   metadata over informational alert banners; reserve alerts for actionable warnings.
   Historical collapses through its title, not a separate full-width button.
+  Keep deployment/service names, counts and table labels at normal text contrast;
+  do not fade them for visual hierarchy. Deployment list rows and expanded service
+  panels should not change background on hover.
   Test changed UI in light/dark mode and at narrow widths before delivery.
 - The public navigation is Dashboard (including stats/history), Containers,
   Terminals, Servers, Deployments (Stack-backed), Procedures, Actions, Alerts,
