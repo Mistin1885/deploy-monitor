@@ -266,7 +266,7 @@ export default function ProcedureConfig({ id }: { id: string }) {
           {
             label: "Webhooks",
             hidden: true,
-            description: `Copy the webhook given here, and configure your ${webhookIntegration}-style repo provider to send webhooks to BU18-RD2`,
+            description: `Copy the webhook given here, and configure your ${webhookIntegration}-style repo provider to send webhooks to Deploy Monitor`,
             fields: {
               ["Builder" as any]: () => (
                 <WebhookBuilder

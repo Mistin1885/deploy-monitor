@@ -30,7 +30,7 @@ export default function Dashboard() {
         </Group>
       }
     >
-      <Stats embedded />
+      {preferences.showServerStats && <Stats embedded />}
       <DashboardActiveResources />
       {preferences.showTables ? <DashboardTables /> : <DashboardRecents />}
     </Page>

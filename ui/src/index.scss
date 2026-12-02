@@ -16,3 +16,10 @@ body[data-mantine-color-scheme="dark"] {
   width: 5px;
   border-radius: var(--mantine-radius-sm);
 }
+
+.historical-toggle {
+  border-radius: var(--mantine-radius-sm);
+  color: var(--mantine-color-text);
+  &:hover { color: light-dark(var(--mantine-color-blue-8), var(--mantine-color-blue-4)); }
+  &:focus-visible { outline: 2px solid var(--mantine-color-blue-5); outline-offset: 4px; }
+}

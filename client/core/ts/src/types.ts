@@ -2485,7 +2485,16 @@ export interface StackFileDependency {
 }
 
 /** The compose file configuration. */
+export interface StackPortOverride {
+  service: string;
+  target: number;
+  protocol: string;
+  published: number;
+}
+
 export interface StackConfig {
+  port_overrides?: StackPortOverride[];
+  port_link_host?: string;
 	/**
 	 * The Swarm to deploy the Stack on, setting the Stack into Swarm mode.
 	 * 
@@ -11795,6 +11804,8 @@ export interface WriteStackFileContents {
 	file_path: string;
 	/** The contents to write. */
 	contents: string;
+	/** Exact commit message confirmed by the user. */
+	commit_message?: string;
 }
 
 /** Write to the sync toml file contents. Response: [Update]. */

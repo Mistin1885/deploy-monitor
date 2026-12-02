@@ -184,6 +184,9 @@ async fn validate_config(
   config: &mut PartialBuilderConfig,
   user: &User,
 ) -> anyhow::Result<()> {
+  if matches!(config, PartialBuilderConfig::Aws(_)) {
+    anyhow::bail!(crate::helpers::builder::AWS_BUILDER_REMOVED);
+  }
   if let PartialBuilderConfig::Server(PartialServerBuilderConfig {
     server_ids: Some(server_ids),
   }) = config

@@ -1,3 +1,4 @@
+import GitTokenHelp from "./token-help";
 import { useInvalidate, useWrite } from "@/lib/hooks";
 import { ICONS } from "@/lib/icons";
 import {
@@ -91,13 +92,19 @@ export default function NewProviderAccount({
             }
 
             return (
-              <Group key={title} justify="space-between">
-                {title}
+              <Group key={title} justify="space-between" align="center" wrap="wrap" gap="xs">
+                <Group gap={4} align="center" wrap="nowrap" w={100}>
+                  <Text component="label" htmlFor={`new-${type}-${title}`} size="sm" lh={1}>{title}</Text>
+                  {title === "Token" && type === "GitProvider" && <GitTokenHelp />}
+                </Group>
                 <TextInput
+                  id={`new-${type}-${title}`}
+                  aria-label={title}
+                  type={title === "Token" ? "password" : "text"}
                   placeholder={`Input ${title.toLowerCase()}`}
                   value={value}
                   onChange={onChange}
-                  w={{ base: 200, lg: 300 }}
+                  style={{ flex: "1 1 200px", minWidth: 0 }}
                 />
               </Group>
             );

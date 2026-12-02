@@ -310,7 +310,7 @@ export default function ResourceSyncConfig({
     };
     const webhooksConfig: ConfigGroupArgs<Types.ResourceSyncConfig> = {
       label: "Webhooks",
-      description: `Copy the webhook given here, and configure your ${webhookIntegration}-style repo provider to send webhooks to BU18-RD2`,
+      description: `Copy the webhook given here, and configure your ${webhookIntegration}-style repo provider to send webhooks to Deploy Monitor`,
       contentHidden: !show.webhooks,
       actions: (
         <ShowHideButton

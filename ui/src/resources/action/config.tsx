@@ -230,7 +230,7 @@ export default function ActionConfig({ id }: { id: string }) {
               run_at_startup: {
                 label: "Run on Startup",
                 description:
-                  "Run this action on completion of startup of BU18-RD2 Core",
+                  "Run this action on completion of startup of Deploy Monitor Core",
               },
             },
           },
@@ -248,7 +248,7 @@ export default function ActionConfig({ id }: { id: string }) {
           {
             label: "Webhooks",
             hidden: true,
-            description: `Copy the webhook given here, and configure your ${webhookIntegration}-style repo provider to send webhooks to BU18-RD2`,
+            description: `Copy the webhook given here, and configure your ${webhookIntegration}-style repo provider to send webhooks to Deploy Monitor`,
             fields: {
               ["Builder" as any]: () => (
                 <WebhookBuilder

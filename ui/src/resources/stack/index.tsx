@@ -1,3 +1,5 @@
+import { isMissingSourceFile } from "./source-files";
+import { portUrl, scanPorts } from "./port-mapping";
 import { stackStateIntention } from "@/lib/color";
 import {
   useInvalidate,
@@ -65,7 +67,15 @@ export const StackComponents: RequiredResourceComponents<
   useListItem: useStack,
   useFull: useFullStack,
 
-  useResourceLinks: (stack) => stack?.config?.links,
+  useResourceLinks: (stack) => {
+    const host = stack?.config?.port_link_host || window.location.hostname;
+    const ports = stack?.info?.deployed_config ? scanPorts(stack.info.deployed_config).ports : [];
+    const automatic = ports.flatMap(p => {
+      const url = p.protocol === "tcp" && p.published ? portUrl(host, p.published, p.target) : undefined;
+      return url ? [url] : [];
+    });
+    return [...new Set([...(stack?.config?.links ?? []), ...automatic])];
+  },
 
   useDashboardSummaryData: () => {
     const summary = useRead(
@@ -248,7 +258,7 @@ export const StackComponents: RequiredResourceComponents<
       }
       return (
         // The border is added to the box.
-        <Box>
+        <Box maw="100%" miw={0}>
           <HashCompare
             lastHash={fullInfo?.deployed_hash}
             lastMessage={fullInfo?.deployed_message}
@@ -328,18 +338,18 @@ export const StackComponents: RequiredResourceComponents<
       if (!info || !errors || errors.length === 0) {
         return null;
       }
+      const onlyMissing = errors.every(file => isMissingSourceFile(file, info.missing_files ?? []));
       return (
         <Box>
           <HoverCard width={300} position="bottom-start">
             <HoverCard.Target>
-              <Button variant="filled" color="red">
-                Remote Error
+              <Button variant="light" color={onlyMissing ? "orange" : "red"}>
+                {onlyMissing ? "Source files needed" : "Source unavailable"}
               </Button>
             </HoverCard.Target>
             <HoverCard.Dropdown>
               <Text>
-                There are errors reading the remote file contents. See{" "}
-                <b>Info</b> tab for details.
+                {onlyMissing ? "Add the missing files using the templates and copy buttons in Info. Read-only Git access is supported." : "Could not read source files. Check access and connection details in Info."}
               </Text>
             </HoverCard.Dropdown>
           </HoverCard>

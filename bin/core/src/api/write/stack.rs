@@ -197,6 +197,7 @@ impl Resolve<WriteArgs> for WriteStackFileContents {
       stack,
       file_path,
       contents,
+      commit_message,
     } = self;
     let stack = get_check_permissions::<Stack>(
       &stack,
@@ -212,6 +213,22 @@ impl Resolve<WriteArgs> for WriteStackFileContents {
       return Err(anyhow!(
         "Stack is not configured to use Files on Host, Git Repo, or Linked Repo, can't write file contents"
       ).into());
+    }
+
+    if let Some(message) = &commit_message {
+      if message.trim().is_empty() || message.len() > 2000 || message.contains('\0') {
+        return Err(anyhow!("Commit message must contain 1–2000 bytes and no NUL character").into());
+      }
+    }
+    if !stack.config.files_on_host {
+      for path in [&file_path, &stack.config.run_directory] {
+        if std::path::Path::new(path).components().any(|part| match part {
+          std::path::Component::Normal(name) => name == ".git",
+          std::path::Component::CurDir => false,
+          _ => true,
+        }) { return Err(anyhow!("Git file paths must stay inside the repository and outside .git").into()); }
+      }
+      if file_path.trim().is_empty() { return Err(anyhow!("File path is required").into()); }
     }
 
     let mut update =
@@ -232,6 +249,7 @@ impl Resolve<WriteArgs> for WriteStackFileContents {
         &file_path,
         &contents,
         &user.username,
+        commit_message.as_deref(),
         update,
       )
       .await?
@@ -325,6 +343,7 @@ async fn write_stack_file_contents_git(
   file_path: &str,
   contents: &str,
   username: &str,
+  commit_message: Option<&str>,
   mut update: Update,
 ) -> mogh_error::Result<Update> {
   let mut repo = if !stack.config.linked_repo.is_empty() {
@@ -352,14 +371,6 @@ async fn write_stack_file_contents_git(
     .join(file_path);
   let full_path =
     root.join(&file_path).components().collect::<PathBuf>();
-
-  if let Some(parent) = full_path.parent() {
-    tokio::fs::create_dir_all(parent).await.with_context(|| {
-      format!(
-        "Failed to initialize stack file parent directory {parent:?}"
-      )
-    })?;
-  }
 
   // Ensure the folder is initialized as git repo.
   // This allows a new file to be committed on a branch that may not exist.
@@ -404,6 +415,25 @@ async fn write_stack_file_contents_git(
     return Ok(update);
   }
 
+  let canonical_root = root.canonicalize()?;
+  let mut existing = full_path.as_path();
+  loop {
+    match std::fs::symlink_metadata(existing) {
+      Ok(_) => break,
+      Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+        existing = existing.parent().context("Invalid file path")?;
+      }
+      Err(error) => return Err(error.into()),
+    }
+  }
+  let canonical_existing = existing.canonicalize()?;
+  let relative = canonical_existing.strip_prefix(&canonical_root)
+    .context("File path escapes the repository through a symlink")?;
+  if relative.components().any(|part| part.as_os_str() == ".git") {
+    return Err(anyhow!("Cannot write Git metadata").into());
+  }
+  if let Some(parent) = full_path.parent() { tokio::fs::create_dir_all(parent).await?; }
+
   if let Err(e) = tokio::fs::write(&full_path, &contents)
     .await
     .with_context(|| {
@@ -427,8 +457,9 @@ async fn write_stack_file_contents_git(
     return Ok(update);
   }
 
-  let commit_res = git::commit_file(
-    &format!("{username}: Write Stack File"),
+  let default_message = format!("[Deploy Monitor] {username}: update {}", file_path.display());
+  let commit_res = git::commit_file_exact(
+    commit_message.unwrap_or(&default_message),
     &root,
     &file_path,
     &branch,

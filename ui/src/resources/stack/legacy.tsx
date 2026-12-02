@@ -27,9 +27,10 @@ export default function LegacyDeploymentImport() {
     setCompose(JSON.stringify({ services: { app: service } }, null, 2)); setName(`${item.name}-managed`); setReviewed(false);
   };
   return <>
-    <Alert title="Existing services" color="blue">
-      <Group justify="space-between"><Text size="sm">{legacy.length} existing single-container service(s) can be converted to this deployment workflow. Existing containers and Build records remain intact.</Text><Button variant="light" onClick={() => setOpened(true)}>Import existing service</Button></Group>
-    </Alert>
+    <Stack className="bordered-light" p="md" bdrs="md" gap="sm">
+      <Text fw={500}>Existing services</Text>
+      <Group justify="space-between"><Text size="sm" c="dimmed" style={{ flex: "1 1 240px" }}>{legacy.length} single-container service(s) available to import. Existing containers keep running.</Text><Button variant="light" onClick={() => setOpened(true)}>Import existing service</Button></Group>
+    </Stack>
     <Modal opened={opened} onClose={() => setOpened(false)} title="Convert existing service" size="xl"><Stack>
       <Select label="Existing service" data={legacy.map(d => ({ value: d.id, label: d.name }))} value={id} onChange={v => { setId(v); setCompose(""); setReviewed(false); }} />
       {item && <Button component={Link} to={`/legacy-deployments/${id}`} variant="subtle">Manage existing container</Button>}

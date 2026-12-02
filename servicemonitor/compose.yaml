@@ -1,5 +1,12 @@
 name: servicemonitor-komodo
 
+# All CI tools share the same fork context, Dockerfile and source label.
+x-fork-build: &fork-build
+  context: ..
+  dockerfile: servicemonitor/Dockerfile
+  args:
+    SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
+
 services:
   mongo:
     image: mongo:8.0
@@ -23,11 +30,8 @@ services:
   core:
     image: servicemonitor/deploy-monitor-core:local
     build:
-      context: ..
-      dockerfile: servicemonitor/Dockerfile
+      <<: *fork-build
       target: core
-      args:
-        SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
     init: true
     restart: unless-stopped
     labels:
@@ -40,7 +44,7 @@ services:
     environment:
       TZ: Asia/Taipei
       KOMODO_HOST: ${KOMODO_HOST:-http://127.0.0.1:9120}
-      KOMODO_TITLE: BU18-RD2
+      KOMODO_TITLE: Deploy Monitor
       KOMODO_DATABASE_ADDRESS: mongo:27017
       KOMODO_DATABASE_USERNAME: ${KOMODO_DATABASE_USERNAME}
       KOMODO_DATABASE_PASSWORD: ${KOMODO_DATABASE_PASSWORD}
@@ -66,11 +70,8 @@ services:
   periphery:
     image: servicemonitor/deploy-monitor-periphery:local
     build:
-      context: ..
-      dockerfile: servicemonitor/Dockerfile
+      <<: *fork-build
       target: periphery
-      args:
-        SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
     init: true
     restart: unless-stopped
     labels:

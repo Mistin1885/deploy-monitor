@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Alert, Button, Group, Modal, Select, Stack, Text, Textarea, TextInput, Switch, Stepper } from "@mantine/core";
+import { Alert, Button, Group, Modal, Select, Stack, Text, Textarea, TextInput, Switch, Stepper, SimpleGrid } from "@mantine/core";
 import { useRead, useWrite } from "@/lib/hooks";
 import ResourceSelector from "@/resources/selector";
 import { AccountSelectorConfig } from "@/components/config/account-selector";
 import { Types } from "komodo_client";
+import classes from "./workflow.module.scss";
 import { Plus } from "lucide-react";
 
 export default function NewDeployment({ serverId }: { serverId?: string }) {
@@ -50,27 +51,27 @@ export default function NewDeployment({ serverId }: { serverId?: string }) {
   return <>
     <Button leftSection={<Plus size={16} />} onClick={() => { setOpened(true); setError(""); setStep(0); }}>New Deployment</Button>
     <Modal opened={opened} onClose={() => setOpened(false)} title="New Deployment" size="lg">
-      <Stack>
+      <Stack gap="lg" className={classes.root}>
         <Stepper active={step} size="sm"><Stepper.Step label="Source" /><Stepper.Step label="Review" /></Stepper>
         {error && <Alert color="red">{error}</Alert>}
         {step === 0 ? <>
           <TextInput label="Name" placeholder="team-website" value={name} onChange={e => setName(e.currentTarget.value)} required />
-          <Text size="sm">Deployment server</Text>
-          <ResourceSelector type="Server" selected={server} onSelect={setServer} targetProps={{ w: "100%" }} />
+          <Stack gap={4}><Text size="sm" fw={500}>Deployment server</Text>
+          <ResourceSelector type="Server" selected={server} onSelect={setServer} targetProps={{ w: "100%" }} /></Stack>
           <Select label="Application source" data={["Git repository", "Existing image", "Compose editor"]} value={mode} onChange={v => setMode(v!)} allowDeselect={false} />
           {mode === "Git repository" && <>
             <TextInput label="GitHub repository" placeholder="owner/repository or https://github.com/owner/repository" value={repo} onChange={e => setRepo(e.currentTarget.value)} />
-            <Group grow><TextInput label="Branch" value={branch} onChange={e => setBranch(e.currentTarget.value)} /><TextInput label="Compose path" value={path} onChange={e => setPath(e.currentTarget.value)} /></Group>
+            <SimpleGrid cols={{ base: 1, xs: 2 }}><TextInput label="Branch" value={branch} onChange={e => setBranch(e.currentTarget.value)} /><TextInput label="Compose path" value={path} onChange={e => setPath(e.currentTarget.value)} /></SimpleGrid>
             <AccountSelectorConfig id={server} type={server ? "Server" : "None"} accountType="git" provider="github.com" selected={account} onSelect={setAccount} disabled={false} placeholder="None (public repository)" />
-            <Text size="sm" c="dimmed">Private repository? Add your Git account in Settings → Providers. Dockerfile paths and build settings come from Compose; no separate Repo or Build is needed.</Text>
+            <Text size="sm" c="dimmed">For a private repository, add a Git account in Settings → Providers. Build paths are read from Compose.</Text>
           </>}
           {mode === "Existing image" && <><TextInput label="Image" placeholder="registry/team/app:1.0.0" value={image} onChange={e => setImage(e.currentTarget.value)} /><TextInput label="Published port (optional)" placeholder="8080:80" value={port} onChange={e => setPort(e.currentTarget.value)} /></>}
           {mode === "Compose editor" && <Textarea label="Compose" autosize minRows={8} value={compose} onChange={e => setCompose(e.currentTarget.value)} />}
           <Switch label="Pre Build Images" description="Build before deployment and keep the latest five complete image versions." checked={build} onChange={e => setBuild(e.currentTarget.checked)} />
         </> : <>
-          <Text fw={600}>{name} · {servers?.find(s => s.id === server)?.name ?? server}</Text>
-          <Text>{mode}: {mode === "Git repository" ? `${normalizedRepo} · ${branch} · ${path}` : mode === "Existing image" ? image : "Compose configured in this deployment"}</Text>
-          <Alert>Creating saves the settings. Review Config, then choose Deploy. Build and deployment results appear in Updates; successful image versions appear in History.</Alert>
+          <Text fw={500} className={classes.wrap}>{name} · {servers?.find(s => s.id === server)?.name ?? server}</Text>
+          <Text size="sm" className={classes.wrap}>{mode}: {mode === "Git repository" ? `${normalizedRepo} · ${branch} · ${path}` : mode === "Existing image" ? image : "Compose configured in this deployment"}</Text>
+          <Text size="sm" c="dimmed">Create saves your configuration. Choose Deploy when ready, then follow progress in Updates and saved versions in History.</Text>
         </>}
         <Group justify="flex-end">
           {step === 1 && <Button variant="default" onClick={() => setStep(0)}>Back</Button>}

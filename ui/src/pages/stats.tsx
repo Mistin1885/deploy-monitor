@@ -12,8 +12,7 @@ import { useStatsGranularity } from "@/resources/server/hooks";
 import StatsServerTable from "@/resources/server/table/stats";
 import {
   Center,
-  Collapse,
-  Button,
+  UnstyledButton,
   Group,
   Loader,
   Select,
@@ -24,7 +23,7 @@ import {
 import { useLocalStorage } from "@mantine/hooks";
 import { keepPreviousData, useQueries } from "@tanstack/react-query";
 import { Types } from "komodo_client";
-import { ChartLine, Download, Upload } from "lucide-react";
+import { ChartLine, ChevronDown, ChevronRight, Download, Upload } from "lucide-react";
 import {
   fmtSizeBytes,
   fmtUpperCamelcase,
@@ -142,16 +141,13 @@ export default function Stats({ embedded = false }: { embedded?: boolean }) {
       ) : (
         <>
           <CurrentStatsSummary servers={filteredServers} />
-          <Button variant="subtle" onClick={() => setHistoryOpen(!historyOpen)} aria-expanded={historyOpen}>
-            {historyOpen ? "Collapse Historical" : "Expand Historical"}
-          </Button>
-          <Collapse expanded={historyOpen}><HistoricalStats servers={filteredServers} serverColors={serverColors} /></Collapse>
+          <HistoricalStats servers={filteredServers} serverColors={serverColors} opened={historyOpen} onToggle={() => setHistoryOpen(value => !value)} />
           {!embedded && <Section title="Servers" icon={<ICONS.Server size="1.3rem" />}>
             <StatsServerTable resources={filteredServers} disableSorting />
           </Section>}
         </>
       ),
-    [servers, filteredServers, historyOpen, embedded],
+    [servers, filteredServers, serverColors, historyOpen, embedded, setHistoryOpen],
   );
 
   const content = (
@@ -303,9 +299,13 @@ function CurrentStatsSummary({ servers }: { servers: Types.ServerListItem[] }) {
 function HistoricalStats({
   servers,
   serverColors,
+  opened,
+  onToggle,
 }: {
   servers: Types.ServerListItem[];
   serverColors: Map<string, string>;
+  opened: boolean;
+  onToggle: () => void;
 }) {
   const [granularity, setGranularity] = useStatsGranularity();
 
@@ -324,6 +324,7 @@ function HistoricalStats({
           server: server.id,
           granularity,
         }),
+      enabled: opened,
       refetchInterval:
         granularity === Types.Timelength.FiveSeconds
           ? 5_000
@@ -343,11 +344,15 @@ function HistoricalStats({
   return (
     <Section
       withBorder
-      title="Historical"
-      icon={<ChartLine size="1.3rem" />}
-      titleRight={
-        <Group ml={{ sm: "xl" }}>
+      forceHeaderGroup
+      pb={opened ? "lg" : "sm"}
+      titleNode={<UnstyledButton onClick={onToggle} aria-expanded={opened} aria-controls="historical-charts" py={4} className="historical-toggle">
+        <Group gap="xs" wrap="nowrap"><ChartLine size="1.3rem" /><Text fz="h2">Historical</Text>{opened ? <ChevronDown size={18} /> : <ChevronRight size={18} />}</Group>
+      </UnstyledButton>}
+      actions={opened && (
+        <Group>
           <Select
+            aria-label="Historical interval"
             value={granularity}
             onChange={(granularity) =>
               granularity && setGranularity(granularity as Types.Timelength)
@@ -367,9 +372,10 @@ function HistoricalStats({
             w={120}
           />
         </Group>
-      }
+      )}
     >
-      <Stack>
+      <div id="historical-charts" hidden={!opened}>
+      {opened && <Stack>
         {servers.length > MAX_CHART_SERVERS && (
           <Text c="dimmed" size="sm">
             Charting the first {MAX_CHART_SERVERS} of {servers.length} servers.
@@ -387,7 +393,8 @@ function HistoricalStats({
             />
           ))}
         </SimpleGrid>
-      </Stack>
+      </Stack>}
+      </div>
     </Section>
   );
 }
@@ -434,12 +441,12 @@ function MultiServerStatChart({
   const xTickFormatter = (ts: number) => {
     const date = new Date(ts);
     if (timeDiff < 2 * 60 * 60 * 1000) {
-      return date.toLocaleTimeString([], {
+      return date.toLocaleTimeString("en-US", {
         hour: "2-digit",
         minute: "2-digit",
       });
     }
-    return date.toLocaleString([], {
+    return date.toLocaleString("en-US", {
       month: "short",
       day: "numeric",
       hour: "2-digit",
@@ -501,7 +508,7 @@ function MultiServerStatChart({
                 fontSize: 12,
               }}
               labelStyle={{ color: "var(--mantine-color-dimmed)" }}
-              labelFormatter={(label) => new Date(Number(label)).toLocaleString()}
+              labelFormatter={(label) => new Date(Number(label)).toLocaleString("en-US")}
               // List the busiest server first.
               itemSorter={(item) => -Number(item.value)}
               formatter={(value, name) => {

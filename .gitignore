@@ -14,3 +14,8 @@ deno.lock
 __pycache__/
 
 /servicemonitor/*.log
+
+# Host-local CI/CD entry points, requests and private run logs.
+/servicemonitor/cicd.example.sh
+/servicemonitor/cicd.local.sh
+/servicemonitor/.cicd/

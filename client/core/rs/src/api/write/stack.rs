@@ -187,10 +187,14 @@ pub struct WriteStackFileContents {
   #[serde(alias = "id", alias = "name")]
   pub stack: String,
   /// The file path relative to the stack run directory,
-  /// or absolute path.
+  /// or an absolute path in Files on Server mode. Git paths must stay inside the repo.
   pub file_path: String,
   /// The contents to write.
   pub contents: String,
+  /// Exact commit message confirmed by the user. Omit to use the default.
+  #[serde(default)]
+  pub commit_message: Option<String>,
+
 }
 
 //

@@ -22,6 +22,7 @@ use crate::{
 
 pub mod write;
 pub mod releases;
+pub mod ports;
 
 #[instrument(
   "MaybeLoginRegistry",

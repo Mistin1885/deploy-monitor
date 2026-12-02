@@ -68,7 +68,7 @@ export const ProcedureComponents: RequiredResourceComponents<
     ];
   },
 
-  Description: () => <>Orchestrate multiple BU18-RD2 executions.</>,
+  Description: () => <>Orchestrate multiple Deploy Monitor executions.</>,
 
   New: () => <NewResource type="Procedure" />,
 

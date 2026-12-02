@@ -552,7 +552,7 @@ impl Resolve<crate::api::Args> for ComposeUp {
       format!(" -- {}", services.join(" "))
     };
 
-    let file_args = stack.compose_file_paths().join(" -f ");
+    let mut file_args = stack.compose_file_paths().join(" -f ");
 
     // This will be the last project name, which is the one that needs to be destroyed.
     // Might be different from the current project name, if user renames stack / changes to custom project name.
@@ -621,6 +621,18 @@ impl Resolve<crate::api::Args> for ComposeUp {
         return Ok(res);
       }
 
+      if !stack.config.port_overrides.is_empty() {
+        match crate::stack::ports::apply(&stack, &config_log.stdout) {
+          Ok((config, path)) => {
+            config_log.stdout = config;
+            file_args = escape(path.to_string_lossy()).to_string();
+          }
+          Err(error) => {
+            res.logs.push(Log::error("Port mappings", error.to_string()));
+            return Ok(res);
+          }
+        }
+      }
       resolved_config.clone_from(&config_log.stdout);
 
       // attach sanitized merged config in any case.

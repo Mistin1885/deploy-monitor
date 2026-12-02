@@ -83,13 +83,13 @@ pub enum BuilderConfig {
   /// Use a connected server as a Builder.
   Server(ServerBuilderConfig),
 
-  /// Use EC2 instances spawned on demand as a Builder.
+  /// Legacy data only. Deploy Monitor no longer supports EC2 builders.
   Aws(AwsBuilderConfig),
 }
 
 impl Default for BuilderConfig {
   fn default() -> Self {
-    Self::Aws(Default::default())
+    Self::Server(Default::default())
   }
 }
 

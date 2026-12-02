@@ -6,6 +6,9 @@ maintained deployment scripts, Dockerfile and Compose configuration. The sibling
 not a build source. Bootstrap never clones, resets, switches branches or applies
 historical patches to this fork.
 
+For direct Docker commands or another CI tool, see [BUILDING.md](BUILDING.md).
+Dockerfile cache mounts and dependency ordering work independently of our runner.
+
 From the ServiceMonitor workspace:
 
 ```bash
@@ -18,7 +21,9 @@ bash komodo-bootstrap/manage.sh status
 
 Or, from this repository, use `bash servicemonitor/bootstrap.sh` and
 `bash servicemonitor/manage.sh status`. The `up`, `up-source`, and `start` commands
-all build and reconcile containers using this fork. `--source` is retained as an
+all run the local CI/CD pipeline: safe cache cleanup, capacity checks, tests, build,
+container startup and verification using this fork. See [CICD.md](CICD.md) for the
+ignored local example/real entry points and the optional user-started host runner. `--source` is retained as an
 alias for the default full-source build. Use `stop` to stop without removing data.
 Use the scripts rather than running Compose against the compatibility symlinks:
 relative build paths are anchored to this directory by the management script.
@@ -67,7 +72,7 @@ Database/key volumes, runtime files and credentials are retained. Extra argument
 such as `-v` are rejected. Run `bootstrap.sh --prepare-only` first if the new
 configuration has not yet been prepared.
 
-## BU18-RD2 LAN entry point
+## Deploy Monitor LAN entry point
 
 The active deployment now includes a Linux **host-network gateway**. Its default
 public port is `KOMODO_PORT=9120`, bound on host interfaces with an explicit peer-IP

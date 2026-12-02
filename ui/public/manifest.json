@@ -1,6 +1,6 @@
 {
-  "name": "BU18-RD2",
-  "short_name": "BU18-RD2",
+  "name": "Deploy Monitor",
+  "short_name": "Deploy Monitor",
   "icons": [
     {
       "src": "/server.svg",

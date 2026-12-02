@@ -1,0 +1,52 @@
+.root {
+  min-width: 0;
+  container-type: inline-size;
+  --mantine-color-dimmed: light-dark(var(--mantine-color-gray-7), var(--mantine-color-gray-5));
+}
+.metadata {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--mantine-spacing-md);
+}
+.wrap {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fileEntry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--mantine-spacing-sm);
+}
+.portRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) 10rem minmax(0, 1fr);
+  align-items: start;
+  gap: var(--mantine-spacing-lg);
+}
+.link {
+  color: light-dark(var(--mantine-color-blue-8), var(--mantine-color-blue-4));
+  overflow-wrap: anywhere;
+}
+.details {
+  color: var(--mantine-color-dimmed);
+  font-size: var(--mantine-font-size-sm);
+  & > summary {
+    cursor: pointer;
+    width: fit-content;
+    padding-block: 0.4rem;
+    color: var(--mantine-color-text);
+    &:focus-visible {
+      outline: 2px solid var(--mantine-color-blue-5);
+      outline-offset: 3px;
+      border-radius: var(--mantine-radius-sm);
+    }
+  }
+}
+@container (max-width: 42rem) {
+  .portRow { grid-template-columns: minmax(0, 1fr) minmax(8rem, 10rem); }
+  .portLink { grid-column: 1 / -1; }
+}
+@container (max-width: 26rem) {
+  .portRow, .fileEntry { grid-template-columns: minmax(0, 1fr); }
+}

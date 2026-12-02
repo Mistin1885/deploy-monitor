@@ -66,7 +66,7 @@ export const ActionComponents: RequiredResourceComponents<
     ];
   },
 
-  Description: () => <>Custom scripts using the BU18-RD2 client.</>,
+  Description: () => <>Custom scripts using the Deploy Monitor client.</>,
 
   New: () => <NewResource type="Action" />,
 

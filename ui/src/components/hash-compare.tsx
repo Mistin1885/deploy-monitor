@@ -37,6 +37,8 @@ export default function HashCompare({
           py="0.2rem"
           bdrs="sm"
           style={{
+            maxWidth: "100%",
+            overflowWrap: "anywhere",
             borderColor: outOfDate
               ? "var(--mantine-color-yellow-7)"
               : "var(--mantine-color-accent-border-1)",
@@ -48,14 +50,14 @@ export default function HashCompare({
           {lastHash ? lastLabel : "latest"}: {lastHash || latestHash}
         </Box>
       </HoverCard.Target>
-      <HoverCard.Dropdown>
+      <HoverCard.Dropdown maw="calc(100vw - 32px)">
         <Stack>
           <Stack gap="xs">
             <Group gap="xs">
               <Badge color="accent.9">message</Badge>
-              <Text c="dimmed">{lastHash}</Text>
+              <Text c="dimmed" style={{ overflowWrap: "anywhere" }}>{lastHash || latestHash}</Text>
             </Group>
-            <Code maw="calc(100vh - 150px)" style={{ overflow: "auto" }}>
+            <Code maw="calc(100vw - 64px)" style={{ overflow: "auto" }}>
               {lastMessage || latestMessage}
             </Code>
           </Stack>
@@ -65,9 +67,9 @@ export default function HashCompare({
                 <Badge style={{ borderColor: "var(--mantine-color-yellow-7)" }}>
                   latest
                 </Badge>
-                <Text c="dimmed">{latestHash}</Text>
+                <Text c="dimmed" style={{ overflowWrap: "anywhere" }}>{latestHash}</Text>
               </Group>
-              <Code maw="calc(100vh - 150px)" style={{ overflow: "auto" }}>
+              <Code maw="calc(100vw - 64px)" style={{ overflow: "auto" }}>
                 {latestMessage}
               </Code>
             </Stack>

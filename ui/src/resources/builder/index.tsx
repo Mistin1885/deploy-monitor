@@ -47,7 +47,7 @@ export const BuilderComponents: RequiredResourceComponents<
     return [{ intention: "Good", value: summary?.total ?? 0, title: "Total" }];
   },
 
-  Description: () => <>Build on your servers, or single-use AWS instances.</>,
+  Description: () => <>Build on your connected servers.</>,
 
   New: () => {
     const [type, setType] = useState<Types.BuilderConfig["type"]>("Server");
@@ -63,7 +63,7 @@ export const BuilderComponents: RequiredResourceComponents<
             onChange={(type) =>
               type && setType(type as Types.BuilderConfig["type"])
             }
-            data={["Server", "Url", "Aws"]}
+            data={["Server", "Url"]}
           />
         }
       />

@@ -116,10 +116,6 @@ bollard = "0.21.1"
 sysinfo = "0.39.6"
 shlex = "2.0.1"
 
-# CLOUD
-aws-config = "1.11.0"
-aws-sdk-ec2 = "1.252.0"
-aws-credential-types = "1.3.0"
 
 ## CRON
 english-to-cron = "0.1.7"

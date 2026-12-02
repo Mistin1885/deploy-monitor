@@ -330,6 +330,18 @@ pub struct StackInfo {
 #[typeshare(serialized_as = "Partial<StackConfig>")]
 pub type _PartialStackConfig = PartialStackConfig;
 
+/// Host port mapping applied after Compose interpolation, without editing source files.
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub struct StackPortOverride {
+  pub service: String,
+  pub target: u16,
+  pub protocol: String,
+  pub published: u16,
+}
+
 /// The compose file configuration.
 #[typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize, Builder, Partial)]
@@ -342,6 +354,15 @@ pub type _PartialStackConfig = PartialStackConfig;
 #[diff_derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[partial(skip_serializing_none, from, diff)]
 pub struct StackConfig {
+  /// Replace published ports in the resolved Compose configuration.
+  #[serde(default)]
+  #[builder(default)]
+  pub port_overrides: Vec<StackPortOverride>,
+  /// Hostname/IP used for browser links only; does not change the bind address.
+  #[serde(default)]
+  #[builder(default)]
+  pub port_link_host: String,
+
   /// The Swarm to deploy the Stack on, setting the Stack into Swarm mode.
   ///
   /// Note. If both swarm_id and server_id are set,
@@ -743,6 +764,8 @@ fn default_wrapper_include() -> Vec<String> {
 impl Default for StackConfig {
   fn default() -> Self {
     Self {
+      port_overrides: Default::default(),
+      port_link_host: Default::default(),
       swarm_id: Default::default(),
       server_id: Default::default(),
       project_name: Default::default(),

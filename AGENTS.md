@@ -35,20 +35,27 @@
   file for tools or users that use the singular filename.
 - Also read any more specific instructions in the directories being changed.
 
-## BU18-RD2 product scope
+## Deploy Monitor product scope
 
-- Visible product branding is BU18-RD2 with a generic server icon. Preserve GPL
+- Visible product branding is Deploy Monitor with a generic server icon. Preserve GPL
   attribution and stable internal API/crate/environment identifiers.
-- The top-left header brand is "Deploy Monitor", with a compact server icon and
-  the same default Button typography as sidebar navigation (no heading size or
-  extra letter spacing). This header-specific preference supersedes the general
-  branding rule above.
+- The top-left header brand is "Deploy Monitor", with a server icon and
+  the upstream Komodo header proportions (32px icon, h2/450 text), centered
+  on one line. Product UI copy is English; keep the user guide in Traditional Chinese.
+- Reuse Mantine/mogh_ui theme tokens and existing controls. Prefer compact source
+  metadata over informational alert banners; reserve alerts for actionable warnings.
+  Historical collapses through its title, not a separate full-width button.
+  Test changed UI in light/dark mode and at narrow widths before delivery.
 - The public navigation is Dashboard (including stats/history), Containers,
   Terminals, Servers, Deployments (Stack-backed), Procedures, Actions, Alerts,
   Updates, Schedules and Settings. Do not reintroduce separate Build/Repo/Sync/Swarm
   entries through selectors, search, related resources or procedure menus.
 - New Deployments own their source/build/settings workflow. Keep legacy records
   and require review before conversion; do not silently stop existing containers.
+- Source-file drafts must work with read-only Git tokens. Compose, Dockerfile and
+  custom files share one editor/copy flow; missing files are setup guidance, not
+  authentication failures. Never infer token write access from app permissions.
+  Direct repository saves are opt-in and still require commit review.
 - Pre Build Images defaults on for new deployments. Keep the latest five complete
   image sets, validate immutable image IDs on restore, and never confuse image
   restoration with restoring database contents or bind-mounted host files.
@@ -56,3 +63,53 @@
   client forwarding headers or mount incoming webhook handlers. Keep local API docs.
 - Before reporting completion, distinguish local build checks, host Docker build
   and running-browser verification. The Chinese HTML guide must use real screenshots.
+
+## Local CI/CD and deployment authorization
+
+- The user authorizes the agent to build and deploy this fork after completing
+  requested changes, including safe pre-deployment cache cleanup. Do not ask for
+  deployment confirmation again merely because a build/start is required.
+- Read `servicemonitor/CICD.md` before deployment. The canonical implementation is
+  `servicemonitor/cicd.sh` / `cicd.py`; bootstrap and manage start/up delegate to it.
+- Local example `servicemonitor/cicd.example.sh`, real host entry point
+  `servicemonitor/cicd.local.sh`, and `.cicd/` state/logs are intentionally ignored
+  by Git and Docker. Keep reusable deployment logic versioned; never force-add
+  host-local files, requests, logs or credentials.
+- Prefer direct `bash servicemonitor/cicd.local.sh deploy` when Docker access is
+  available. If the user has started the host runner, submit
+  `bash servicemonitor/cicd.sh request`, then monitor the matching run status/log.
+  Finish source edits before requesting; fingerprints reject stale/mixed sources.
+- If Docker is unavailable and no host runner is active, the user must start the
+  documented runner once. Do not claim that creating a script grants Docker
+  permissions. Never weaken socket permissions or configure sudo as a workaround.
+- Every platform deployment trims the default-builder cache toward 20 GiB and
+  the configured free-space target, retaining recent reusable cache; prune dangling
+  images only, then check/build, start and verify. Never routinely clear all cache. Do not
+  delete volumes, application runtime data, existing containers, tagged images or
+  History snapshots. Do not use image prune -a or system prune --volumes.
+- Require 40 GiB free before build and retain a 5 GiB guard during build/start.
+  These are configurable capacity checks, not a guarantee against concurrent
+  disk usage. The pipeline serializes its own runs and preserves running services
+  on build failure. Do not run another manual build concurrently.
+- A queued request is not a deployment. Report the exact run ID, requested source,
+  build/verification result and any remaining browser checks. Failed verification
+  must remain failed; no automatic rollback, Git reset, commit or push is implied.
+
+## Lean LAN builds
+
+- Keep build optimizations in Dockerfile, Compose and dependency manifests, not
+  only in the local runner. Read `servicemonitor/BUILDING.md` for portable Docker
+  commands. Other CI tools must retain cache capacity checks and serialized,
+  immutable-source deployment; cache mounts require a persistent builder or an
+  explicit persistence strategy on disposable workers.
+- AWS EC2 cloud builders and their SDK dependencies are removed. Retain legacy
+  data/schema deserialization, but reject AWS creation and execution explicitly.
+  Do not reintroduce EC2/SSO/STS SDKs for this LAN deployment. aws-lc-rs is TLS
+  cryptography and must not be mistaken for the removed cloud SDK.
+- Rust Cargo registry/target and Yarn caches use BuildKit cache mounts. Copy final
+  binaries out of the target mount before the runtime stage. Keep package installs
+  before source COPY so UI-only changes reuse dependency and Rust layers.
+- CI runner policy 2 preserves bounded cache. Reject requests to old runners;
+  the host can run `bash servicemonitor/cicd.local.sh restart-runner` once.
+  Restart refuses pending jobs or unrelated PIDs. New runners reload code only
+  while idle. Do not claim policy changes are active until runner.json reports 2.

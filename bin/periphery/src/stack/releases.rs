@@ -20,7 +20,7 @@ fn read(root: &Path) -> anyhow::Result<History> {
     if !file.exists() { return Ok(History::default()); }
     serde_json::from_slice(&std::fs::read(file)?).context("Cannot read release history")
 }
-fn private_write(path: &Path, data: &[u8]) -> anyhow::Result<()> {
+pub(super) fn private_write(path: &Path, data: &[u8]) -> anyhow::Result<()> {
     use std::{io::Write, os::unix::fs::OpenOptionsExt};
     let temporary = path.with_extension("pending");
     let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&temporary)?;
@@ -56,10 +56,22 @@ async fn docker(args: &[&str]) -> anyhow::Result<String> {
     if !output.status.success() { bail!("Docker release operation failed ({})", args.first().unwrap_or(&"unknown")); }
     Ok(String::from_utf8(output.stdout)?.trim().to_string())
 }
-// Compose interpolates dollar signs a second time when reading a rendered snapshot.
-fn literal_strings(value: &mut Value) {
+// Compose normally escapes dollars in `config` output already. Preserve those
+// pairs and only escape unmatched dollars; rendering the snapshot must be idempotent.
+pub(super) fn literal_strings(value: &mut Value) {
     match value {
-        Value::String(s) => *s = s.replace('$', "$$"),
+        Value::String(s) => {
+            let mut result = String::with_capacity(s.len());
+            let mut chars = s.chars().peekable();
+            while let Some(c) = chars.next() {
+                result.push(c);
+                if c == '$' {
+                    result.push('$');
+                    if chars.peek() == Some(&'$') { chars.next(); }
+                }
+            }
+            *s = result;
+        }
         Value::Array(v) => v.iter_mut().for_each(literal_strings),
         Value::Object(v) => v.values_mut().for_each(literal_strings),
         _ => (),
@@ -150,6 +162,11 @@ mod tests {
         let mut v = serde_json::json!({"environment":{"PASSWORD":"a$b${c}"}});
         literal_strings(&mut v);
         assert_eq!(v["environment"]["PASSWORD"], "a$$b$${c}");
+        literal_strings(&mut v);
+        assert_eq!(v["environment"]["PASSWORD"], "a$$b$${c}");
+        let mut escaped = serde_json::json!({"command":"echo $$HOME $$$$VALUE"});
+        literal_strings(&mut escaped);
+        assert_eq!(escaped["command"], "echo $$HOME $$$$VALUE");
     }
     #[test] fn rejects_reused_version() {
         let h = History { used_versions: vec!["1.0.0".into()], ..Default::default() };

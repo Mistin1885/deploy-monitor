@@ -7,6 +7,7 @@ import {
   Center,
   Group,
   SimpleGrid,
+  Text,
 } from "@mantine/core";
 import { Link } from "react-router-dom";
 import { ThemeToggle } from "mogh_ui";
@@ -37,13 +38,13 @@ const Topbar = ({
         borderColor: theme.colors["accent-border"][1],
       })}
       bg="accent.1"
-      pl="1.3rem"
-      pr="2rem"
+      pl={{ base: "xs", sm: "1.3rem" }}
+      pr={{ base: "xs", sm: "2rem" }}
       py="0rem"
     >
       {/** LEFT AREA */}
       <Group gap="xs" wrap="nowrap" w="fit-content">
-        <Burger opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" />
+        <Burger aria-label="Toggle navigation" opened={opened} onClick={toggle} hiddenFrom="sm" size="sm" />
 
         <ActionIcon
           variant="subtle"
@@ -52,18 +53,20 @@ const Topbar = ({
           hiddenFrom="md"
           aria-label="Deploy Monitor"
         >
-          <img src="/server.svg" width={20} alt="" />
+          <img src="/server.svg" width={32} height={32} style={{ display: "block", flexShrink: 0 }} alt="" />
         </ActionIcon>
 
         <Button
           variant="subtle"
           renderRoot={(props) => <Link to="/" {...props} />}
           leftSection={
-            <img src="/server.svg" width={20} alt="" />
+            <img src="/server.svg" width={32} height={32} style={{ display: "block", flexShrink: 0 }} alt="" />
           }
+          size="lg"
+          px="xs"
           visibleFrom="md"
         >
-          Deploy Monitor
+          <Text component="span" fz="h2" fw={450} lh={1} style={{ whiteSpace: "nowrap" }}>Deploy Monitor</Text>
         </Button>
       </Group>
 

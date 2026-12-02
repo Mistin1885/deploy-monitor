@@ -13,7 +13,7 @@ use encoding::{
   WithChannel,
 };
 use komodo_client::entities::{
-  builder::{AwsBuilderConfig, UrlBuilderConfig},
+  builder::UrlBuilderConfig,
   optional_str,
   server::Server,
 };
@@ -173,21 +173,6 @@ impl<'a> PeripheryConnectionArgs<'a> {
         &config.periphery_public_key,
       ),
       passkey: optional_str(&config.passkey),
-    }
-  }
-
-  pub fn from_aws_builder(
-    id: &'a str,
-    address: &'a str,
-    config: &'a AwsBuilderConfig,
-  ) -> Self {
-    Self {
-      id,
-      address: Some(address),
-      periphery_public_key: optional_str(
-        &config.periphery_public_key,
-      ),
-      passkey: None,
     }
   }
 

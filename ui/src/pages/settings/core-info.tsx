@@ -27,7 +27,7 @@ export default function SettingsCoreInfo() {
           px="lg"
           py="0.5rem"
         >
-          BU18-RD2
+          Deploy Monitor
         </Text>
       </Box>
 

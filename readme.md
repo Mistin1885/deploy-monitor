@@ -1,4 +1,4 @@
-# BU18-RD2
+# Deploy Monitor
 
 An internal service management platform built on the Komodo fork in this repository.
 The main workflow is **Deployments**: select a server, connect a Git repository or
@@ -30,7 +30,7 @@ Read [AGENTS.md](AGENTS.md) before making changes. Backend code is Rust, the UI 
 React/TypeScript with Mantine. Build definitions and application sources must come
 from this checkout. Runtime data and credentials must never be committed.
 
-The visible product name is BU18-RD2. Existing internal API resource identifiers,
+The visible product name is Deploy Monitor. Existing internal API resource identifiers,
 crate/package names and environment variables retain their upstream names for
 compatibility. The original single-container Deployment, Build and Repo records
 are retained; an explicit conversion aid is available in the new Deployments UI.

@@ -1,3 +1,4 @@
+import DeploymentPorts from "./ports";
 import {
   usePermissions,
   useRead,
@@ -233,6 +234,13 @@ export default function StackConfig({
           </ConfigItem>
         );
       },
+    },
+  };
+
+  const ports: ConfigGroupArgs<Types.StackConfig> = {
+    label: "Ports & Links",
+    fields: {
+      port_overrides: (_value, set) => <DeploymentPorts config={{ ...config, ...update }} info={stack?.info} disabled={disabled} set={set} />,
     },
   };
 
@@ -753,6 +761,7 @@ export default function StackConfig({
             ),
           },
         },
+        ports,
         environment,
         configFiles,
         ...generalCommon,
@@ -870,6 +879,7 @@ export default function StackConfig({
             ),
           },
         },
+        ports,
         environment,
         configFiles,
         ...generalCommon,
@@ -914,6 +924,7 @@ export default function StackConfig({
             },
           },
         },
+        ports,
         environment,
         ...generalCommon,
       ],

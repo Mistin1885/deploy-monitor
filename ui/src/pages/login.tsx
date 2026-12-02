@@ -9,7 +9,7 @@ export default function Login(props: {
   return (
     <LoginPage
       {...props}
-      appName="BU18-RD2"
+      appName="Deploy Monitor"
       iconLink="/server.svg"
       iconLinkAlt="Server"
       exampleConfigLink="/docs"

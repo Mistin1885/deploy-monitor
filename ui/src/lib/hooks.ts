@@ -410,7 +410,7 @@ export function useAllResources(
   };
 }
 
-// Returns true if BU18-RD2 has no resources.
+// Returns true if Deploy Monitor has no resources.
 export function useNoResources() {
   const resources = useAllResources();
   for (const target of RESOURCE_TARGETS) {
@@ -438,7 +438,7 @@ export function usePushRecentlyViewed({ type, id }: Types.ResourceTarget) {
 }
 
 export function useSetTitle(more?: string) {
-  const title = more ? `${more} | BU18-RD2` : "BU18-RD2";
+  const title = more ? `${more} | Deploy Monitor` : "Deploy Monitor";
   useEffect(() => {
     if (title) {
       document.title = title;
