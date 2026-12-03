@@ -1,3 +1,4 @@
+import { ResourceGroupAccess } from "@/components/permissions/group-access";
 import ExportToml from "@/components/export-toml";
 import ResourceUpdates from "@/components/updates/resource";
 import {
@@ -114,6 +115,7 @@ function ResourceInner({ type, id }: { type: UsableResource; id: string }) {
           <Component key={key} id={id} />
         ))}
         <RC.Config id={id} />
+        <ResourceGroupAccess type={type} id={id} name={resource.name} />
       </Stack>
     </EntityPage>
   );

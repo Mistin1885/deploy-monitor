@@ -57,6 +57,7 @@ impl super::KomodoResource for Action {
       &ResourceTarget::Action(action.id.clone()),
     );
     ActionListItem {
+      owner_group_id: action.owner_group_id.clone(),
       name: action.name,
       id: action.id,
       template: action.template,

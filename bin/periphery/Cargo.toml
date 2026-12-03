@@ -35,6 +35,8 @@ async_timing_util.workspace = true
 mogh_resolver.workspace = true
 svi.workspace = true
 # external
+chrono.workspace = true
+sha2.workspace = true
 hickory-resolver.workspace = true
 serde_yaml_ng.workspace = true
 data-encoding.workspace = true

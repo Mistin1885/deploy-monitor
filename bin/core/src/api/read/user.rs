@@ -89,7 +89,7 @@ impl Resolve<ReadArgs> for ListUsers {
     )
     .await
     .context("failed to pull users from db")?;
-    users.iter_mut().for_each(|user| user.sanitize());
+    for user in &mut users { *user = crate::access::project_user(user.clone()).await?; user.sanitize(); }
     Ok(users)
   }
 }

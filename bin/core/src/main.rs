@@ -8,6 +8,7 @@ use tracing::Instrument;
 
 use crate::config::{core_config, core_keys};
 
+mod access;
 mod alert;
 mod api;
 mod auth;
@@ -60,6 +61,7 @@ async fn app() -> anyhow::Result<()> {
     // Init db_client check to crash on db init failure
     state::init_db_client().await;
     // Run after db connection.
+    crate::access::init().await.expect("Failed to load group access policy; refusing to start");
     startup::on_startup().await;
 
     // Spawn background tasks

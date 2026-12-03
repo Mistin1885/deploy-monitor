@@ -216,12 +216,14 @@ impl super::KomodoResource for Stack {
       .unwrap_or_default();
 
     StackListItem {
+      owner_group_id: stack.owner_group_id.clone(),
       name: stack.name,
       id: stack.id,
       template: stack.template,
       tags: stack.tags,
       resource_type: ResourceTargetVariant::Stack,
       info: StackListItemInfo {
+        port_link_host: stack.config.port_link_host,
         state,
         status,
         services,
@@ -478,13 +480,29 @@ async fn validate_config(
   config: &mut PartialStackConfig,
   user: &User,
 ) -> anyhow::Result<()> {
+  if crate::access::active() && !user.admin {
+    if config.files_on_host == Some(true) || config.pre_deploy.as_ref().is_some_and(|c| !c.is_none()) || config.post_deploy.as_ref().is_some_and(|c| !c.is_none()) {
+      anyhow::bail!("Host files and deployment hooks require platform administration");
+    }
+  }
+  if let Some(account) = &config.git_account { crate::access::check_git(user, account, false).await?; }
+  if let Some(files) = &config.managed_files {
+    if files.len() > 12 { anyhow::bail!("At most 12 managed deployment files are allowed"); }
+    for file in files {
+      let path = std::path::Path::new(&file.path);
+      if file.path.is_empty() || file.contents.len() > 64000 || path.components().any(|p| !matches!(p, std::path::Component::Normal(_))) || path.components().any(|p| p.as_os_str() == ".git") {
+        anyhow::bail!("Managed file paths must stay inside the repository; each file is limited to 64 KB");
+      }
+    }
+  }
+
   if let Some(swarm_id) = &config.swarm_id
     && !swarm_id.is_empty()
   {
     let swarm = get_check_permissions::<Swarm>(
       swarm_id,
       user,
-      PermissionLevel::Read.attach(),
+      if crate::access::active() { PermissionLevel::None.attach() } else { PermissionLevel::Read.attach() },
     )
     .await
     .context("Cannot attach Stack to this Swarm")?;
@@ -496,7 +514,7 @@ async fn validate_config(
     let server = get_check_permissions::<Server>(
       server_id,
       user,
-      PermissionLevel::Read.attach(),
+      if crate::access::active() { PermissionLevel::None.attach() } else { PermissionLevel::Read.attach() },
     )
     .await
     .context("Cannot attach Stack to this Server")?;

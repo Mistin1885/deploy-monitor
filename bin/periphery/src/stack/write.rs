@@ -285,6 +285,8 @@ async fn write_stack_inline_repo<'a>(
     return Ok((root, None));
   }
 
+  let root = super::managed::stage(&root, stack)?;
+
   let run_directory = root
     .join(&stack.config.run_directory)
     .components()

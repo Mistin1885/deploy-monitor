@@ -106,7 +106,7 @@ async fn user_can_see_update(
   }
   let permission =
     get_user_permission_on_target(user, update_target).await?;
-  if permission.level > PermissionLevel::None {
+  if permission.level > PermissionLevel::None && (!crate::access::active() || permission.specific.contains(&komodo_client::entities::permission::SpecificPermission::Logs)) {
     Ok(())
   } else {
     Err(anyhow!(

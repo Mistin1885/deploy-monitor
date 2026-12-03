@@ -1,3 +1,4 @@
+import { useAccess } from "@/components/permissions/access-api";
 import { ICONS } from "@/lib/icons";
 import { DividedChildren } from "mogh_ui";
 import { EntityHeader } from "mogh_ui";
@@ -11,6 +12,7 @@ export interface UserHeaderProps {
 }
 
 export default function UserHeader({ user }: UserHeaderProps) {
+  const groupAccess = useAccess().data?.active;
   const enabledIntent = user?.enabled ? "Good" : "Critical";
   const Header = (
     <Stack justify="space-between">
@@ -28,7 +30,7 @@ export default function UserHeader({ user }: UserHeaderProps) {
           <Text>
             Level:{" "}
             <b>
-              {user?.super_admin
+              {groupAccess ? (user?.admin ? "Admins group" : "Group permissions") : user?.super_admin
                 ? "Super Admin"
                 : user?.admin
                   ? "Admin"

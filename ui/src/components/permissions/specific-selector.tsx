@@ -61,7 +61,7 @@ export default function SpecificPermissionSelector({
           setTemp([]);
           onChange?.([]);
         }}
-        data={ALL_PERMISSIONS_BY_TYPE[type]}
+        data={[...(ALL_PERMISSIONS_BY_TYPE[type] ?? []), Types.SpecificPermission.Delete, Types.SpecificPermission.ManageAccess]}
         clearable
         maw={500}
         {...props}

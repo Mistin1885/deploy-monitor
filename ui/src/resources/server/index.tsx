@@ -1,3 +1,4 @@
+import { usePageAccess } from "@/components/permissions/access-api";
 import { serverStateIntention } from "@/lib/color";
 import { useExecute, useListItem, useRead } from "@/lib/hooks";
 import { ICONS } from "@/lib/icons";
@@ -309,6 +310,7 @@ export const ServerComponents: RequiredResourceComponents<
   Executions: {
     StartAll: ({ id }) => {
       const server = useServer(id);
+      const pageAccess = usePageAccess("Containers");
       const { mutate, isPending } = useExecute("StartAllContainers");
       const starting = useRead(
         "GetServerActionState",
@@ -327,7 +329,7 @@ export const ServerComponents: RequiredResourceComponents<
       }
       const pending = isPending || !!starting;
       return (
-        server && (
+        server && pageAccess.canExecute && (
           <ConfirmButton
             icon={<ICONS.Start size="1rem" />}
             onClick={() => mutate({ server: id })}
@@ -341,6 +343,7 @@ export const ServerComponents: RequiredResourceComponents<
     },
     RestartAll: ({ id }) => {
       const server = useServer(id);
+      const pageAccess = usePageAccess("Containers");
       const { mutateAsync: restart, isPending } = useExecute(
         "RestartAllContainers",
       );
@@ -351,7 +354,7 @@ export const ServerComponents: RequiredResourceComponents<
       ).data?.restarting_containers;
       const pending = isPending || !!restarting;
       return (
-        server && (
+        server && pageAccess.canExecute && (
           <ConfirmModalWithDisable
             confirmText={server?.name}
             icon={<ICONS.Restart size="1rem" />}
@@ -366,6 +369,7 @@ export const ServerComponents: RequiredResourceComponents<
     },
     PauseAll: ({ id }) => {
       const server = useServer(id);
+      const pageAccess = usePageAccess("Containers");
       const { mutateAsync: pause, isPending } =
         useExecute("PauseAllContainers");
       const pausing = useRead(
@@ -385,7 +389,7 @@ export const ServerComponents: RequiredResourceComponents<
       }
       const pending = isPending || !!pausing;
       return (
-        server && (
+        server && pageAccess.canExecute && (
           <ConfirmModalWithDisable
             confirmText={server?.name}
             icon={<ICONS.Pause size="1rem" />}
@@ -400,6 +404,7 @@ export const ServerComponents: RequiredResourceComponents<
     },
     UnpauseAll: ({ id }) => {
       const server = useServer(id);
+      const pageAccess = usePageAccess("Containers");
       const { mutateAsync: unpause, isPending } = useExecute(
         "UnpauseAllContainers",
       );
@@ -420,7 +425,7 @@ export const ServerComponents: RequiredResourceComponents<
       }
       const pending = isPending || !!unpausing;
       return (
-        server && (
+        server && pageAccess.canExecute && (
           <ConfirmButton
             icon={<ICONS.Start size="1rem" />}
             onClick={() => unpause({ server: id })}
@@ -434,6 +439,7 @@ export const ServerComponents: RequiredResourceComponents<
     },
     StopAll: ({ id }) => {
       const server = useServer(id);
+      const pageAccess = usePageAccess("Containers");
       const { mutateAsync: stop, isPending } = useExecute("StopAllContainers");
       const stopping = useRead(
         "GetServerActionState",
@@ -442,7 +448,7 @@ export const ServerComponents: RequiredResourceComponents<
       ).data?.stopping_containers;
       const pending = isPending || !!stopping;
       return (
-        server && (
+        server && pageAccess.canExecute && (
           <ConfirmModalWithDisable
             confirmText={server.name}
             icon={<ICONS.Stop size="1rem" />}

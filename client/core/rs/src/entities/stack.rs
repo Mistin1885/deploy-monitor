@@ -149,6 +149,9 @@ pub type StackListItem = ResourceListItem<StackListItemInfo>;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct StackListItemInfo {
+  /// Host used for deployment preview links. Empty uses the browser host.
+  #[serde(default)]
+  pub port_link_host: String,
   /// The swarm that stack is deployed on, when in Swarm mode.
   pub swarm_id: String,
   /// The name of the swarm that stack is deployed on, when in Swarm mode.
@@ -354,6 +357,11 @@ pub struct StackPortOverride {
 #[diff_derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[partial(skip_serializing_none, from, diff)]
 pub struct StackConfig {
+  /// Versioned deployment files overlaid on an isolated copy of a direct Git repo.
+  #[serde(default)]
+  #[builder(default)]
+  pub managed_files: Vec<super::FileContents>,
+
   /// Replace published ports in the resolved Compose configuration.
   #[serde(default)]
   #[builder(default)]
@@ -764,6 +772,7 @@ fn default_wrapper_include() -> Vec<String> {
 impl Default for StackConfig {
   fn default() -> Self {
     Self {
+      managed_files: Default::default(),
       port_overrides: Default::default(),
       port_link_host: Default::default(),
       swarm_id: Default::default(),

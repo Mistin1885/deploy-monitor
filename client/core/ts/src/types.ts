@@ -28,6 +28,8 @@ export interface PermissionLevelAndSpecifics {
 export type I64 = number;
 
 export interface Resource<Config, Info> {
+	owner_group_id?: string;
+	created_by?: string;
 	/**
 	 * The Mongo ID of the resource.
 	 * This field is de/serialized from/to JSON as
@@ -141,6 +143,7 @@ export interface NoData {
 export type Action = Resource<ActionConfig, NoData>;
 
 export interface ResourceListItem<Info> {
+	owner_group_id?: string;
 	/** The resource id */
 	id: string;
 	/** The resource type, ie `Server` or `Deployment` */
@@ -2493,6 +2496,8 @@ export interface StackPortOverride {
 }
 
 export interface StackConfig {
+	/** Platform-managed files, relative to the run directory. */
+	managed_files: FileContents[];
   port_overrides?: StackPortOverride[];
   port_link_host?: string;
 	/**
@@ -3052,6 +3057,12 @@ export type GetUpdateResponse = Update;
  * any groups they are a part of.
  */
 export interface UserGroup {
+	git_accounts?: string[];
+	git_write_accounts?: string[];
+	platform_admin?: boolean;
+	create?: ResourceTarget["type"][];
+	owned?: PermissionLevelAndSpecifics;
+	system?: string;
 	/**
 	 * The Mongo ID of the UserGroup.
 	 * This field is de/serialized from/to JSON as
@@ -3068,6 +3079,8 @@ export interface UserGroup {
 	all?: Record<ResourceTarget["type"], PermissionLevelAndSpecifics | PermissionLevel>;
 	/** Unix time (ms) when user group last updated */
 	updated_at?: I64;
+	/** Feature access, additionally constrained by resource permissions. */
+	pages?: { [key: string]: PermissionLevel };
 }
 
 export type GetUserGroupResponse = UserGroup;
@@ -5653,6 +5666,8 @@ export enum StackState {
 }
 
 export interface StackListItemInfo {
+  /** Host used for deployment preview links. Empty uses the browser host. */
+  port_link_host: string;
 	/** The swarm that stack is deployed on, when in Swarm mode. */
 	swarm_id: string;
 	/** The name of the swarm that stack is deployed on, when in Swarm mode. */
@@ -12151,6 +12166,8 @@ export enum RepoWebhookAction {
 
 /** The specific types of permission that a User or UserGroup can have on a resource. */
 export enum SpecificPermission {
+	Delete = "Delete",
+	ManageAccess = "ManageAccess",
 	/**
 	 * On **Server**
 	 * - Access the terminal apis

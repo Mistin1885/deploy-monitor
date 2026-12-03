@@ -164,6 +164,7 @@ impl super::KomodoResource for Deployment {
       })
       .unwrap_or_default();
     DeploymentListItem {
+      owner_group_id: deployment.owner_group_id.clone(),
       name: deployment.name,
       id: deployment.id,
       template: deployment.template,

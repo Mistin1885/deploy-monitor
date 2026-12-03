@@ -17,11 +17,13 @@ import { ChangeEvent, useState } from "react";
 
 export default function NewProviderAccount({
   type,
+  defaultDomain = "",
 }: {
   type: "GitProvider" | "ImageRegistry";
+  defaultDomain?: string;
 }) {
   const [opened, { open, close }] = useDisclosure();
-  const [domain, setDomain] = useState("");
+  const [domain, setDomain] = useState(defaultDomain);
   const [https, setHttps] = useState(true);
   const [username, setUsername] = useState("");
   const [token, setToken] = useState("");

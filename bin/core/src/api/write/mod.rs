@@ -236,18 +236,16 @@ async fn variant_handler(
   Path(Variant { variant }): Path<Variant>,
   Json(params): Json<serde_json::Value>,
 ) -> mogh_error::Result<axum::response::Response> {
-  let req: WriteRequest = serde_json::from_value(json!({
-    "type": variant,
-    "params": params,
-  }))?;
-  handler(user, Json(req)).await
+  handler(user, Json(json!({ "type": variant, "params": params }))).await
 }
 
 async fn handler(
   Extension(user): Extension<User>,
-  Json(request): Json<WriteRequest>,
+  Json(payload): Json<serde_json::Value>,
 ) -> mogh_error::Result<axum::response::Response> {
-  let res = tokio::spawn(task(request, user))
+  let owner = payload["params"]["owner_group_id"].as_str().unwrap_or_default().to_string();
+  let request: WriteRequest = serde_json::from_value(payload)?;
+  let res = tokio::spawn(crate::access::OWNER.scope(owner, task(request, user)))
     .await
     .context("failure in spawned task");
 

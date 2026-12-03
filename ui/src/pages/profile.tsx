@@ -1,3 +1,4 @@
+import { EffectiveAccess } from "@/components/permissions/group-access";
 import { useUser, useUserInvalidate } from "@/lib/hooks";
 import {
   ActionIcon,
@@ -69,6 +70,7 @@ export default function Profile() {
       {user && (
         <EntityPage>
           <UserHeader user={user} />
+          <EffectiveAccess userId={user._id!.$oid} />
           <Section
             title="Login"
             titleFz="h3"

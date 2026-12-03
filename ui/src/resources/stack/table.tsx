@@ -1,9 +1,10 @@
-import { useResourceSelectionState } from "@/lib/hooks";
+import { useRead, useResourceSelectionState } from "@/lib/hooks";
 import { SortableHeader } from "mogh_ui";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import ExpandableTable from "@/components/expandable-table";
 import DeploymentTableServices from "./table-services";
+import DeploymentTableLinks from "./table-links";
 import classes from "./table.module.scss";
 import { Group, BoxProps, ActionIcon, Text } from "@mantine/core";
 import { Types } from "komodo_client";
@@ -28,7 +29,20 @@ export default function StackTable({
     sort_desc?: boolean;
   }) => void;
 } & BoxProps) {
+  const groups = useRead("ListUserGroups", {}).data ?? [];
   const selectionState = useResourceSelectionState("Stack");
+  // One permission-filtered request for the visible page, not a request per row.
+  const serviceQuery = useRead("ListAllStackServices", {
+    stacks: resources.map(resource => resource.name).sort(), limit: 0,
+  }, { enabled: resources.length > 0, refetchInterval: 10_000 });
+  const servicesByStack = useMemo(() => {
+    const grouped = new Map<string, Types.StackService[]>();
+    for (const service of serviceQuery.data ?? []) {
+      const group = grouped.get(service.stack_id) ?? [];
+      group.push(service); grouped.set(service.stack_id, group);
+    }
+    return grouped;
+  }, [serviceQuery.data]);
 
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const toggle = (id: string) => setExpanded((previous) => {
@@ -60,6 +74,7 @@ export default function StackTable({
         state: selectionState,
       }}
       columns={[
+        { header: "Owner Group", id: "owner_group_id", cell: ({row}) => <Text>{groups.find(g => g._id?.$oid === row.original.owner_group_id)?.name ?? (row.original.owner_group_id ? "Restricted group" : "—")}</Text> },
         {
           header: ({ column }) => (
             <SortableHeader column={column} title="Name" />
@@ -127,6 +142,12 @@ export default function StackTable({
             <SortableHeader column={column} title="State" />
           ),
           cell: ({ row }) => <StackComponents.State id={row.original.id} />,
+        },
+        {
+          id: "Link preview",
+          header: "Link preview",
+          cell: ({ row }) => <DeploymentTableLinks services={servicesByStack.get(row.original.id) ?? []}
+            host={row.original.info.port_link_host} unavailable={serviceQuery.isError || serviceQuery.isPending} />,
         },
         {
           header: "Tags",

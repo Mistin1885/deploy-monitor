@@ -33,7 +33,7 @@ export default function ResourceNotFound({
           )}
         </div>
         <Text fz="h1" ff="monospace">
-          {type} {type && " - "} 404 Not Found
+          {type === "Stack" ? "Deployment" : type} {type && " - "} 404 Not Found
         </Text>
       </Group>
     </Stack>

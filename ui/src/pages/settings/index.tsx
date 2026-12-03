@@ -1,6 +1,7 @@
+import { useNavigationAccess } from "@/components/permissions/navigation-access";
 import { lazy } from "react";
 import { useSettingsView, useUser } from "@/lib/hooks";
-import { Stack } from "@mantine/core";
+import { Stack, Text } from "@mantine/core";
 import SettingsCoreInfo from "./core-info";
 import { MobileFriendlyTabs } from "mogh_ui";
 import ExportToml from "@/components/export-toml";
@@ -9,43 +10,50 @@ import SettingsTags from "./tags";
 import SettingsProviders from "./providers";
 import { ICONS } from "@/lib/icons";
 import SettingsOnboardingKeys from "./onboarding";
+import SettingsAssistant from "./assistant";
+import { Bot } from "lucide-react";
 import SettingsUsers from "./users";
 
 const Resources = lazy(() => import("@/pages/resources"));
 
 export default function Settings() {
   const user = useUser().data;
+  const navigation = useNavigationAccess();
   const [view, setView] = useSettingsView();
-  const currentView =
-    (view === "Users" || view === "Providers") && !user?.admin
-      ? "Variables"
-      : view === "Builders" ? "Variables" : view;
+  if (!navigation.ready) return null;
+  if (!navigation.visible("/settings")) return <Text>Settings are not available for your groups.</Text>;
+  const currentView = !user?.admin ? "Alerters" : view === "Builders" ? "Variables" : view;
   return (
     <Stack gap="xl" mb="50vh">
-      <SettingsCoreInfo />
+      {user?.admin && <SettingsCoreInfo />}
       <MobileFriendlyTabs
         value={currentView}
         onValueChange={setView as any}
         actions={currentView === "Variables" && <ExportToml includeVariables />}
         tabsProps={{ color: "green" }}
         tabs={[
+          { value: "AI Assistant", content: <SettingsAssistant />, icon: Bot, hidden: !user?.admin },
           {
             value: "Variables",
+            hidden: !user?.admin,
             content: <SettingsVariables />,
             icon: ICONS.Variable,
           },
           {
             value: "Tags",
+            hidden: !user?.admin,
             content: <SettingsTags />,
             icon: ICONS.Tag,
           },
           {
             value: "Alerters",
+            hidden: !user?.admin && !navigation.alerters,
             content: <Resources _type="Alerter" />,
             icon: ICONS.Alerter,
           },
           {
             value: "Providers",
+            hidden: !user?.admin,
             content: <SettingsProviders />,
             icon: ICONS.Provider,
           },
@@ -57,6 +65,7 @@ export default function Settings() {
           },
           {
             value: "Onboarding",
+            hidden: !user?.admin,
             content: <SettingsOnboardingKeys />,
             icon: ICONS.OnboardingKey,
           },

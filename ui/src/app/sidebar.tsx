@@ -1,3 +1,4 @@
+import { useNavigationAccess } from "@/components/permissions/navigation-access";
 import { ICONS } from "@/lib/icons";
 import { usableResourcePath } from "@/lib/utils";
 import { SIDEBAR_RESOURCES } from "@/resources";
@@ -6,6 +7,8 @@ import { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 
 const Sidebar = ({ close }: { close: () => void }) => {
+  const access = useNavigationAccess();
+  const visibleResources = SIDEBAR_RESOURCES.filter(type => access.visible(`/${usableResourcePath(type)}`));
   const location = useLocation().pathname;
   const linkProps = { location, close };
   return (
@@ -13,25 +16,32 @@ const Sidebar = ({ close }: { close: () => void }) => {
       {/* TOP AREA (scrolling) */}
       <ScrollArea>
         <Stack gap="0.15rem" mr="md">
+          {access.visible("/") && (
           <SidebarLink
             label="Dashboard"
             icon={<ICONS.Dashboard size="1rem" />}
             to="/"
             {...linkProps}
           />
+          )}
+          {access.visible("/containers") && (
           <SidebarLink
             label="Containers"
             icon={<ICONS.Container size="1rem" />}
             to="/containers"
             {...linkProps}
           />
+          )}
+          {access.visible("/terminals") && (
           <SidebarLink
             label="Terminals"
             icon={<ICONS.Terminal size="1rem" />}
             to="/terminals"
             {...linkProps}
           />
+          )}
 
+          {visibleResources.length > 0 && (
           <Divider
             label={
               <Text opacity={0.7} size="sm">
@@ -40,8 +50,9 @@ const Sidebar = ({ close }: { close: () => void }) => {
             }
             my="0.1rem"
           />
+          )}
 
-          {SIDEBAR_RESOURCES.map((type) => {
+          {visibleResources.map((type) => {
             const Icon = ICONS[type];
             return (
               <SidebarLink
@@ -54,6 +65,7 @@ const Sidebar = ({ close }: { close: () => void }) => {
             );
           })}
 
+          {(access.visible("/alerts") || access.visible("/updates")) && (
           <Divider
             label={
               <Text opacity={0.7} size="sm">
@@ -62,34 +74,43 @@ const Sidebar = ({ close }: { close: () => void }) => {
             }
             my="0.1rem"
           />
+          )}
 
+          {access.visible("/alerts") && (
           <SidebarLink
             label="Alerts"
             icon={<ICONS.Alert size="1rem" />}
             to="/alerts"
             {...linkProps}
           />
+          )}
+          {access.visible("/updates") && (
           <SidebarLink
             label="Updates"
             icon={<ICONS.Update size="1rem" />}
             to="/updates"
             {...linkProps}
           />
+          )}
 
-          <Divider my="xs" />
+          {(access.visible("/schedules") || access.visible("/settings")) && <Divider my="xs" />}
 
+          {access.visible("/schedules") && (
           <SidebarLink
             label="Schedules"
             icon={<ICONS.Schedule size="1rem" />}
             to="/schedules"
             {...linkProps}
           />
+          )}
+          {access.visible("/settings") && (
           <SidebarLink
             label="Settings"
             icon={<ICONS.Settings size="1rem" />}
             to="/settings"
             {...linkProps}
           />
+          )}
         </Stack>
       </ScrollArea>
 

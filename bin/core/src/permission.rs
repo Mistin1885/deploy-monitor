@@ -46,6 +46,12 @@ pub async fn get_check_permissions<T: KomodoResource>(
 ) -> anyhow::Result<Resource<T::Config, T::Info>> {
   let resource = get::<T>(id_or_name).await?;
 
+  if crate::access::active() {
+    if !user.admin && required_permissions.level >= PermissionLevel::Execute && matches!(T::resource_type(), komodo_client::entities::ResourceTargetVariant::Action | komodo_client::entities::ResourceTargetVariant::ResourceSync) { return Err(anyhow!("Platform automation requires platform administration")); }
+    let permission = crate::access::permission::<T>(user, &resource).await?;
+    return if permission.fulfills(&required_permissions) { Ok(resource) } else { Err(anyhow!("Resource not available or required group permission missing")) };
+  }
+
   // Allow all if admin
   if user.admin {
     return Ok(resource);
@@ -89,6 +95,9 @@ pub fn get_user_permission_on_resource<'a, T: KomodoResource>(
   resource_id: &'a str,
 ) -> BoxFuture<'a, anyhow::Result<PermissionLevelAndSpecifics>> {
   Box::pin(async move {
+    if crate::access::active() {
+      return crate::access::permission::<T>(user, &get::<T>(resource_id).await?).await;
+    }
     // Admin returns early with max permissions
     if user.admin {
       return Ok(PermissionLevel::Write.all());
@@ -182,6 +191,7 @@ pub fn get_user_permission_on_resource<'a, T: KomodoResource>(
 /// Load with [load_list_permits], then check visibility of
 /// each resource with [ListPermits::permitted].
 pub enum ListPermits {
+  Groups { user: User, required: PermissionLevelAndSpecifics },
   /// The user can see all resources of the type,
   /// eg. admin, transparent mode, or 'all' access on the variant.
   Unrestricted,
@@ -203,6 +213,7 @@ pub async fn load_list_permits<T: KomodoResource>(
   user: &User,
   required: PermissionLevelAndSpecifics,
 ) -> anyhow::Result<ListPermits> {
+  if crate::access::active() { return Ok(ListPermits::Groups { user: user.clone(), required }); }
   // Check admin
   if user.admin {
     return Ok(ListPermits::Unrestricted);
@@ -257,15 +268,14 @@ pub async fn load_list_permits<T: KomodoResource>(
   .await
   .context("failed to query permissions on db")?;
 
-  let permission_by_resource_id = permissions
-    .into_iter()
-    .map(|perm| {
-      (
-        perm.resource_target.extract_variant_id().1.to_string(),
-        perm,
-      )
-    })
-    .collect::<HashMap<_, _>>();
+  let mut permission_by_resource_id: HashMap<String, Permission> = HashMap::new();
+  for perm in permissions {
+    let id = perm.resource_target.extract_variant_id().1.clone();
+    if let Some(existing) = permission_by_resource_id.get_mut(&id) {
+      existing.level = existing.level.max(perm.level);
+      existing.specific.extend(perm.specific);
+    } else { permission_by_resource_id.insert(id, perm); }
+  }
 
   Ok(ListPermits::Fine(
     FineListPermits {
@@ -285,6 +295,9 @@ impl ListPermits {
     &mut self,
     resource: &Resource<T::Config, T::Info>,
   ) -> anyhow::Result<bool> {
+    if let ListPermits::Groups { user, required } = self {
+      return Ok(crate::access::permission::<T>(user, resource).await?.fulfills(required));
+    }
     let ListPermits::Fine(fine) = self else {
       return Ok(true);
     };
@@ -456,7 +469,7 @@ pub async fn user_resource_target_query(
   user: &User,
   incoming_query: Option<Document>,
 ) -> anyhow::Result<Option<Document>> {
-  if user.admin || core_config().transparent_mode {
+  if user.admin || (!crate::access::active() && core_config().transparent_mode) {
     Ok(incoming_query)
   } else {
     let swarm_query = list_resource_ids_for_user::<Swarm>(

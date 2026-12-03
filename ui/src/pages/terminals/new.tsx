@@ -1,3 +1,4 @@
+import { usePageAccess } from "@/components/permissions/access-api";
 import { Fragment, ReactNode, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button, Grid, Popover, Select, Stack, TextInput } from "@mantine/core";
@@ -19,7 +20,9 @@ const TERMINAL_TYPES: Types.TerminalTarget["type"][] = [
 export default function NewTerminal() {
   const [opened, { open, close, toggle }] = useDisclosure();
   const [type, setType] = useState<Types.TerminalTarget["type"]>("Server");
-  useShiftKeyListener("N", () => open());
+  const pageAccess = usePageAccess("Terminals");
+  useShiftKeyListener("N", () => pageAccess.canExecute && open());
+  if (!pageAccess.canExecute) return null;
   return (
     <Popover
       opened={opened}
@@ -416,7 +419,7 @@ function CreateStackServiceTerminal({
       }}
       nodes={[
         {
-          label: "Stack",
+          label: "Deployment",
           node: (
             <ResourceSelector
               type="Stack"

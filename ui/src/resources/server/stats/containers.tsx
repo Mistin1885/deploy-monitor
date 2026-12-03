@@ -1,3 +1,4 @@
+import { usePageAccess } from "@/components/permissions/access-api";
 import { useRead } from "@/lib/hooks";
 import { DataTable, SortableHeader } from "mogh_ui";
 import { Section } from "mogh_ui";
@@ -18,13 +19,14 @@ export default function ServerContainerStats({ id }: { id: string }) {
     defaultValue: true,
   });
   const isServerAvailable = useIsServerAvailable(id);
+  const pageAccess = usePageAccess("Containers");
   const containers = useRead(
     "ListContainers",
     {
       server: id,
     },
     {
-      enabled: isServerAvailable && show,
+      enabled: isServerAvailable && show && pageAccess.canRead,
     },
   ).data?.filter((c) => c.stats);
   const filtered = filterBySplit(
@@ -32,6 +34,7 @@ export default function ServerContainerStats({ id }: { id: string }) {
     search,
     (container) => container.name,
   );
+  if (!pageAccess.canRead) return null;
   return (
     <Section
       withBorder

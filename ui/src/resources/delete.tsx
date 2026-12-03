@@ -1,3 +1,5 @@
+import { useAccess } from "@/components/permissions/access-api";
+import { Types } from "komodo_client";
 import { useNavigate } from "react-router-dom";
 import { UsableResource } from ".";
 import { usePermissions, useRead, useWrite } from "@/lib/hooks";
@@ -14,7 +16,8 @@ export default function DeleteResource({
 }) {
   const nav = useNavigate();
   const key = type === "ResourceSync" ? "sync" : type.toLowerCase();
-  const { canWrite } = usePermissions({ type, id });
+  const groupAccess = useAccess().data?.active;
+  const { canWrite, specific } = usePermissions({ type, id });
   const resource = useRead(`Get${type}`, {
     [key]: id,
   } as any).data;
@@ -22,7 +25,7 @@ export default function DeleteResource({
     onSuccess: () => nav(`/${usableResourcePath(type)}`),
   });
 
-  if (!resource || !canWrite) return null;
+  if (!resource || !canWrite || (groupAccess && !specific.includes(Types.SpecificPermission.Delete))) return null;
 
   return (
     <ConfirmModal

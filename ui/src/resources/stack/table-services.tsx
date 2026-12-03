@@ -5,7 +5,7 @@ import { Anchor, Box, Button, Group, Loader, Text } from "@mantine/core";
 import { StatusBadge } from "mogh_ui";
 import { Box as ServiceIcon } from "lucide-react";
 import { Link } from "react-router-dom";
-import ContainerPorts from "@/components/docker/container-ports";
+import DeploymentTableLinks from "./table-links";
 import classes from "./table.module.scss";
 
 export default function DeploymentTableServices({ deployment }: { deployment: Types.StackListItem }) {
@@ -29,7 +29,7 @@ export default function DeploymentTableServices({ deployment }: { deployment: Ty
     </Text>}
     {!!services?.length && <>
       <div className={`${classes.service} ${classes.labels}`} aria-hidden="true">
-        <span>Service</span><span>State</span><span>Image</span><span>Ports</span>
+        <span>Service</span><span>State</span><span>Image</span><span>Ports / link preview</span>
       </div>
       {services.map((service) => {
         const state = service.container?.state ?? service.swarm_service?.State;
@@ -49,9 +49,11 @@ export default function DeploymentTableServices({ deployment }: { deployment: Ty
               : down ? "Neutral" : "Unknown"} /></Box>
           <Text size="sm" className={classes.image} title={image}>{image || "—"}</Text>
           <Box className={classes.ports}>
-            {service.container?.ports?.some((port) => port.PublicPort) ?
-              <ContainerPorts ports={service.container.ports} serverId={deployment.info.server_id} /> :
-              <Text size="sm">—</Text>}
+            {service.container?.ports?.some((port) => port.PublicPort) ? <>
+              <Text size="sm">{[...new Set(service.container.ports.filter(port => port.PublicPort).map(port => `${port.PublicPort} → ${port.PrivatePort}/${port.Type ?? 'tcp'}`))].join(', ')}</Text>
+              {service.container.state === 'running' && service.container.ports.some(port => port.PublicPort && port.Type === 'tcp') &&
+                <DeploymentTableLinks services={[service]} host={deployment.info.port_link_host} unavailable={query.isError} />}
+            </> : <Text size="sm">—</Text>}
           </Box>
         </div>;
       })}

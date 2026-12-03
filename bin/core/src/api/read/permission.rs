@@ -21,12 +21,10 @@ impl Resolve<ReadArgs> for ListPermissions {
     self,
     ReadArgs { user }: &ReadArgs,
   ) -> mogh_error::Result<ListPermissionsResponse> {
+    let filter = if crate::access::active() { doc! {"user_target.type":"UserGroup","user_target.id":{"$in":crate::helpers::query::get_user_user_group_ids(&user.id).await?}} } else { doc! {"user_target.type":"User","user_target.id":&user.id} };
     let res = find_collect(
       &db_client().permissions,
-      doc! {
-        "user_target.type": "User",
-        "user_target.id": &user.id
-      },
+      filter,
       None,
     )
     .await
@@ -40,7 +38,7 @@ impl Resolve<ReadArgs> for GetPermission {
     self,
     ReadArgs { user }: &ReadArgs,
   ) -> mogh_error::Result<GetPermissionResponse> {
-    if user.admin {
+    if user.admin && !crate::access::active() {
       return Ok(PermissionLevel::Write.all());
     }
     Ok(get_user_permission_on_target(user, &self.target).await?)

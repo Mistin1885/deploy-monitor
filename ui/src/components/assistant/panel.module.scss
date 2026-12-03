@@ -1,0 +1,26 @@
+.launcher {
+  position: fixed; right: 24px; bottom: 24px; z-index: 190;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, .14);
+}
+.panel {
+  position: fixed; top: 62px; right: 0; bottom: 0; width: 420px;
+  z-index: 195; display: flex; flex-direction: column;
+  background: var(--mantine-color-body); border-left: 1px solid var(--mantine-color-default-border);
+  box-shadow: -4px 0 12px rgba(0, 0, 0, .07); min-width: 0;
+}
+.wide { width: 640px; }
+.header, .context { border-bottom: 1px solid var(--mantine-color-default-border); }
+.header { flex-shrink: 0; }
+.context { max-height: 190px; overflow-y: auto; }
+.messages { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 16px; overscroll-behavior: contain; }
+.message { margin: 12px 0; min-width: 0; }
+.userMessage { margin: 12px 0 12px 24px; padding: 10px 12px; border-radius: var(--mantine-radius-md); border: 1px solid var(--mantine-color-default-border); }
+.composer { border-top: 1px solid var(--mantine-color-default-border); flex-shrink: 0; }
+@media (min-width: 1200px) {
+  :global(body):has(.panel) :global(.mantine-AppShell-main) { padding-right: calc(420px + var(--mantine-spacing-xl)); }
+  :global(body):has(.wide) :global(.mantine-AppShell-main) { padding-right: calc(640px + var(--mantine-spacing-xl)); }
+}
+@media (max-width: 767px) {
+  .panel, .wide { inset: 0; width: 100%; z-index: 205; }
+  .launcher { bottom: 16px; right: 16px; }
+}

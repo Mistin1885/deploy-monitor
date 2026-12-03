@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { scanPorts, portUrl } from '../src/resources/stack/port-mapping.ts';
+import { scanPorts, portUrl, livePortLinks } from '../src/resources/stack/port-mapping.ts';
 
 test('finds env names and resolves configured host binding', () => {
   const scan = scanPorts('services:\n  web:\n    ports:\n      - "${DEMO_PORT:-18080}:80"', 'DEMO_PORT=127.0.0.1:18082');
@@ -25,4 +25,29 @@ test('refuses includes and host networking; validates browser hosts', () => {
   assert.equal(portUrl('::1',8443,443),'https://[::1]:8443/');
   assert.equal(portUrl('user@evil.com',80,80),undefined);
   assert.equal(portUrl('host:9120',80,80),undefined);
+});
+
+test('list previews use running TCP bindings and deduplicate IPv4/IPv6', () => {
+  const ports = [
+    { PublicPort: 18081, PrivatePort: 80, Type: 'tcp', IP: '0.0.0.0' },
+    { PublicPort: 18081, PrivatePort: 80, Type: 'tcp', IP: '::' },
+    { PublicPort: 1053, PrivatePort: 53, Type: 'udp' },
+    { PrivatePort: 8080, Type: 'tcp' },
+  ];
+  assert.deepEqual(livePortLinks([
+    { service: 'web', container: { state: 'running', ports } },
+    { service: 'stopped', container: { state: 'exited', ports } },
+    { service: 'paused', container: { state: 'paused', ports } },
+    { service: 'missing' },
+  ], '10.255.1.2'), [{ service: 'web', port: 18081, url: 'http://10.255.1.2:18081/', localOnly: false }]);
+});
+
+test('list previews preserve custom hosts, HTTPS target and loopback hint', () => {
+  const services = [{ service: 'web', container: { state: 'running', ports: [
+    { PublicPort: 18443, PrivatePort: 443, Type: 'tcp', IP: '::1' },
+  ] } }];
+  assert.deepEqual(livePortLinks(services, '::1'), [
+    { service: 'web', port: 18443, url: 'https://[::1]:18443/', localOnly: true },
+  ]);
+  assert.deepEqual(livePortLinks(services, 'bad/host'), []);
 });

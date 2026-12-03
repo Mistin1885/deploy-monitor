@@ -4,11 +4,12 @@ import { notifications } from "@mantine/notifications";
 import { ReactNode, useState } from "react";
 import { useFullStack, useStack } from ".";
 import { Types } from "komodo_client";
-import { Section, ShowHideButton, languageFromPath, MonacoEditor } from "mogh_ui";
+import { Section, ConfirmModal, ShowHideButton, languageFromPath, MonacoEditor } from "mogh_ui";
 import { Alert, Badge, Button, Code, Group, Modal, Select, Stack, Switch, Text, Textarea, TextInput } from "@mantine/core";
 import { FilePlus, Folder, GitBranch, RefreshCw, Save } from "lucide-react";
 import { isDockerfile, normalizeSourcePath, safeSourcePath, sourceFiles, SourceKind } from "./source-files";
 import SourceCopyButton from "./source-copy-button";
+import { DEFAULT_PROMPT } from "@/components/assistant/api";
 import classes from "./workflow.module.scss";
 
 export default function StackInfo({ id, titleOther }: { id: string; titleOther: ReactNode }) {
@@ -28,6 +29,9 @@ export default function StackInfo({ id, titleOther }: { id: string; titleOther: 
   const globalDisabled = useRead("GetCoreInfo", {}).data?.ui_write_disabled ?? false;
   const filesOnHost = stack?.config?.files_on_host ?? false;
   const gitRepo = !filesOnHost && !!(stack?.config?.repo || stack?.config?.linked_repo);
+  const managedFiles = stack?.config?.managed_files ?? [];
+  const isManaged = (path: string) => managedFiles.some(f => f.path === path);
+  const pendingManaged = !!pending && isManaged(pending.path);
   const canSave = canWrite && !globalDisabled && (filesOnHost || gitRepo);
   const linked = useRead("GetRepo", { repo: stack?.config?.linked_repo ?? "" }, { enabled: !!stack?.config?.linked_repo }).data;
   const runDirectory = stack?.config?.run_directory || ".";
@@ -61,6 +65,13 @@ export default function StackInfo({ id, titleOther }: { id: string; titleOther: 
     setError("");
     let written = false;
     try {
+      if (isManaged(pending.path)) {
+        await update({ id, config: { managed_files: managedFiles.map(f => f.path === pending.path ? { ...f, contents: pending.contents } : f) } });
+        setEdits(previous => ({ ...previous, [pending.path]: undefined }));
+        setPending(null); invalidate(["GetStack"]);
+        notifications.show({ message: "Platform file saved. Deploy separately when ready.", color: "green" });
+        return;
+      }
       const result = await write({ stack: id, file_path: pending.path, contents: pending.contents, ...(gitRepo ? { commit_message: commitMessage } : {}) });
       if (!result.success) { setError("The file was not saved or pushed. Your draft is safe: copy it and add it to the repository yourself, or check Updates. A read-only token is valid for deployment; direct pushes also depend on branch rules."); return; }
       written = true;
@@ -92,7 +103,12 @@ export default function StackInfo({ id, titleOther }: { id: string; titleOther: 
   return <Section titleOther={titleOther}>
     <Stack gap="lg" className={classes.root}>
       <Stack className="bordered-light" p="md" bdrs="md" gap="md">
-        <Group gap="xs"><Folder size={18} /><Text fw={500}>Source files</Text></Group>
+        <Group gap="xs"><Folder size={18} /><Text fw={500}>Source files</Text>{!!stack?.config?.managed_files?.length && <Badge variant="light">Platform managed</Badge>}</Group>
+        {!!stack?.config?.managed_files?.length && <Text size="sm">Platform-managed deployment files are applied to an isolated source copy during builds. You can edit these files here without AI access. Copy or commit them to GitHub before switching back to repository files.</Text>}
+        {!!managedFiles.length && canWrite && !globalDisabled && <Group><ConfirmModal title="Use repository files" confirmText={stack?.name || ""} disableModal={false} disabled={busy}
+          topAdditonal={<Stack><Text>Stop applying the {managedFiles.length} platform-managed files: {managedFiles.map(f => f.path).join(", ")}. First commit these files to the repository and select the intended source commit in Config.</Text><Text>No repository files or running containers are changed. Missing source files will block the next deployment.</Text></Stack>}
+          onConfirm={async () => { await update({ id, config: { managed_files: [] } }); invalidate(["GetStack"]); }}
+        >Use repository files</ConfirmModal></Group>}
         <div className={classes.metadata}>
           {gitRepo && <Stack gap={4} className={classes.wrap}><Text size="xs" c="dimmed">Repository</Text><Text size="sm">{repo}</Text></Stack>}
           {gitRepo && <Stack gap={4} className={classes.wrap}><Text size="xs" c="dimmed">Branch</Text><Group gap={6} wrap="nowrap"><GitBranch size={14} style={{ flexShrink: 0 }} /><Text size="sm" className={classes.wrap}>{branch}</Text></Group></Stack>}
@@ -100,11 +116,11 @@ export default function StackInfo({ id, titleOther }: { id: string; titleOther: 
         </div>
         <Group justify="space-between" align="center" gap="sm">
           <Text size="sm" c="dimmed">Edit a local draft, then copy it to your source. A read-only Git token is enough to read and deploy.</Text>
-          <Group gap="xs"><Button variant="default" leftSection={<FilePlus size={16} />} onClick={() => setAdding(true)}>Add file</Button>
+          <Group gap="xs"><SourceCopyButton label="deployment instructions for your AI" content={`${DEFAULT_PROMPT}\n\nCurrent deployment: ${stack?.name}\nRepository: ${repo || "not configured"}\nBranch: ${branch}\nRun directory: ${runDirectory}\nCompose paths: ${composePaths.join(", ")}`} /><Button variant="default" leftSection={<FilePlus size={16} />} onClick={() => setAdding(true)}>Add file</Button>
             {canExecute && !globalDisabled && (gitRepo || filesOnHost) && <Button variant="outline" leftSection={<RefreshCw size={16} />} loading={refreshing} disabled={busy} onClick={() => load()}>Refresh files</Button>}
           </Group>
         </Group>
-        {canSave && <Switch label={gitRepo ? "Save files from here (requires repository write access)" : "Save files to the server from here"} checked={saveFromHere} onChange={e => setSaveFromHere(e.currentTarget.checked)} />}
+        {canSave && <Switch label={managedFiles.length ? "Enable file saving (platform files stay in Deploy Monitor)" : gitRepo ? "Save files from here (requires repository write access)" : "Save files to the server from here"} checked={saveFromHere} onChange={e => setSaveFromHere(e.currentTarget.checked)} />}
         {saveFromHere && gitRepo && <Text size="xs" c="dimmed">Token write access has not been checked. Direct saves need Contents: Read and write and an allowed branch. You can keep using Copy contents with read-only access.</Text>}
       </Stack>
       {error && !pending && <Alert color="orange">{error}</Alert>}
@@ -116,7 +132,7 @@ export default function StackInfo({ id, titleOther }: { id: string; titleOther: 
         const available = file.state === "loaded" || file.state === "missing";
         return <Stack key={file.path} className="bordered-light" p="md" bdrs="md" gap="sm">
           <Group justify="space-between" align="start" gap="sm">
-            <Group gap="xs" className={classes.wrap}><Text ff="monospace" className={classes.wrap}>{file.path}</Text><Badge variant="light" color={file.state === "missing" ? "orange" : "gray"}>{({ loaded: "Source file", missing: "Missing file", unavailable: "Read unavailable", draft: "Local draft", unchecked: "Not loaded" })[file.state]}</Badge></Group>
+            <Group gap="xs" className={classes.wrap}><Text ff="monospace" className={classes.wrap}>{file.path}</Text><Badge variant="light" color={file.state === "missing" ? "orange" : "gray"}>{(isManaged(file.path) ? "Platform file" : ({ loaded: "Source file", missing: "Missing file", unavailable: "Read unavailable", draft: "Local draft", unchecked: "Not loaded" })[file.state])}</Badge></Group>
             <Group gap="xs">
               <SourceCopyButton label={`contents of ${file.path}`} content={value} />
               {file.state === "draft" && <Button variant="subtle" color="gray" onClick={() => { setDraftFiles(previous => previous.filter(f => f.path !== file.path)); setEdits(previous => ({ ...previous, [file.path]: undefined })); }}>Remove draft</Button>}
@@ -144,19 +160,20 @@ export default function StackInfo({ id, titleOther }: { id: string; titleOther: 
         </Stack>
       </Modal>
       {stack?.info?.deployed_config && notDown && <Stack className="bordered-light" p="md" bdrs="md"><Text fw={600}>Deployed config</Text><Text size="sm" c="dimmed">Compose settings used in the last deployment.</Text><MonacoEditor value={stack.info.deployed_config} language="yaml" readOnly /></Stack>}
-      <Modal opened={!!pending} onClose={() => !isPending && setPending(null)} title={gitRepo ? "Review changes" : "Review server file"} size="xl" closeOnClickOutside={!isPending} closeOnEscape={!isPending}>
+      <Modal opened={!!pending} onClose={() => !busy && setPending(null)} title={pendingManaged ? "Review platform file" : gitRepo ? "Review changes" : "Review server file"} size="xl" closeOnClickOutside={!busy} closeOnEscape={!busy}>
         {pending && <Stack>
           <Stack gap="xs" className="bordered-light" p="md" bdrs="md">
             <Text size="sm" className={classes.wrap}>File: <Code px={6} py={2} className={classes.wrap}>{destination(pending.path)}</Code></Text>
-            {gitRepo && <Text size="sm" className={classes.wrap}>Push to <b>{repo}</b> on <b>{branch}</b>.</Text>}
-            <Text size="sm" c="dimmed">{stack?.config?.auto_update ? "Auto Update is enabled. This change may trigger a deployment." : "Saving a file does not deploy it. Deploy when you are ready."}</Text>
+            {pendingManaged && <Text size="sm">Save to Deploy Monitor only. No repository write or deployment will run.</Text>}
+            {gitRepo && !pendingManaged && <Text size="sm" className={classes.wrap}>Push to <b>{repo}</b> on <b>{branch}</b>.</Text>}
+            <Text size="sm" c="dimmed">{!pendingManaged && stack?.config?.auto_update ? "Auto Update is enabled. This change may trigger a deployment." : "Saving a file does not deploy it. Deploy when you are ready."}</Text>
           </Stack>
-          {gitRepo && <Textarea label="Commit message" value={commitMessage} onChange={e => setCommitMessage(e.currentTarget.value)} minRows={2} autosize maxLength={2000} disabled={isPending} error={new TextEncoder().encode(commitMessage).length > 2000 ? "Keep the commit message under 2,000 bytes." : undefined} required />}
+          {gitRepo && !pendingManaged && <Textarea label="Commit message" value={commitMessage} onChange={e => setCommitMessage(e.currentTarget.value)} minRows={2} autosize maxLength={2000} disabled={isPending} error={new TextEncoder().encode(commitMessage).length > 2000 ? "Keep the commit message under 2,000 bytes." : undefined} required />}
           {/* mogh_ui uses the basename as the model URI. Keep unique identities without slashes,
               so closing this editor cannot dispose the underlying source editor's model. */}
           <MonacoEditor value={pending.contents} language={isDockerfile(pending.path) ? "dockerfile" : languageFromPath(pending.path)} filename={`stack-${id}-review-${encodeURIComponent(pending.path)}`} readOnly={isPending} onValueChange={contents => { setPending(previous => previous && ({ ...previous, contents })); setEdits(previous => ({ ...previous, [pending.path]: contents })); }} />
           {error && <Alert color="red">{error}</Alert>}
-          <Group justify="end"><SourceCopyButton label={`contents of ${pending.path}`} content={pending.contents} /><Button variant="default" disabled={isPending} onClick={() => setPending(null)}>Cancel</Button><Button onClick={save} loading={isPending} disabled={!canSave || (gitRepo && (!commitMessage.trim() || new TextEncoder().encode(commitMessage).length > 2000 || commitMessage.includes("\0")))}>{gitRepo ? "Commit & push" : "Save file"}</Button></Group>
+          <Group justify="end"><SourceCopyButton label={`contents of ${pending.path}`} content={pending.contents} /><Button variant="default" disabled={isPending} onClick={() => setPending(null)}>Cancel</Button><Button onClick={save} loading={isPending || tracking} disabled={!canSave || (gitRepo && !pendingManaged && (!commitMessage.trim() || new TextEncoder().encode(commitMessage).length > 2000 || commitMessage.includes("\0")))}>{pendingManaged ? "Save platform file" : gitRepo ? "Commit & push" : "Save file"}</Button></Group>
         </Stack>}
       </Modal>
     </Stack>

@@ -35,6 +35,7 @@ impl Resolve<WriteArgs> for UpdateUserAdmin {
     self,
     WriteArgs { user: super_admin }: &WriteArgs,
   ) -> mogh_error::Result<UpdateUserAdminResponse> {
+    if crate::access::active() { return Err(anyhow!("Manage administrator access through Admins group membership").into()); }
     if !super_admin.super_admin {
       return Err(
         anyhow!("Only super admins can call this method.").into(),
@@ -51,7 +52,7 @@ impl Resolve<WriteArgs> for UpdateUserAdmin {
       );
     }
 
-    if user.super_admin {
+    if user.super_admin && !crate::access::active() {
       return Err(anyhow!("Cannot update other super admins").into());
     }
 
@@ -83,6 +84,11 @@ impl Resolve<WriteArgs> for UpdateUserBasePermissions {
     self,
     WriteArgs { user: admin }: &WriteArgs,
   ) -> mogh_error::Result<UpdateUserBasePermissionsResponse> {
+    let _access_guard = crate::access::MUTATION.lock().await;
+    if crate::access::active() {
+      if self.create_servers.is_some() || self.create_builds.is_some() { return Err(anyhow!("Creation permissions belong to groups").into()); }
+      if self.enabled == Some(false) { crate::access::protect_user(&self.user_id).await?; }
+    }
     if !admin.admin {
       return Err(anyhow!("this method is admin only").into());
     }
@@ -98,7 +104,7 @@ impl Resolve<WriteArgs> for UpdateUserBasePermissions {
       .await
       .context("failed to query mongo for user")?
       .context("did not find user with given id")?;
-    if user.super_admin {
+    if user.super_admin && !crate::access::active() {
       return Err(
         anyhow!(
           "Cannot use this method to update super admins permissions"
@@ -106,7 +112,7 @@ impl Resolve<WriteArgs> for UpdateUserBasePermissions {
         .into(),
       );
     }
-    if user.admin && !admin.super_admin {
+    if user.admin && !admin.super_admin && !crate::access::active() {
       return Err(anyhow!(
         "Only super admins can use this method to update other admins permissions"
       ).into());
@@ -149,6 +155,7 @@ impl Resolve<WriteArgs> for UpdatePermissionOnResourceType {
     self,
     WriteArgs { user: admin }: &WriteArgs,
   ) -> mogh_error::Result<UpdatePermissionOnResourceTypeResponse> {
+    let _access_guard = crate::access::MUTATION.lock().await;
     if !admin.admin {
       return Err(anyhow!("this method is admin only").into());
     }
@@ -159,6 +166,7 @@ impl Resolve<WriteArgs> for UpdatePermissionOnResourceType {
       permission,
     } = self;
 
+    crate::access::require_group_target(&user_target).await?;
     // Some extra checks if user target is an actual User
     if let UserTarget::User(user_id) = &user_target {
       let user = get_user(user_id).await?;
@@ -227,6 +235,7 @@ impl Resolve<WriteArgs> for UpdatePermissionOnTarget {
     self,
     WriteArgs { user: admin }: &WriteArgs,
   ) -> mogh_error::Result<UpdatePermissionOnTargetResponse> {
+    let _access_guard = crate::access::MUTATION.lock().await;
     if !admin.admin {
       return Err(anyhow!("this method is admin only").into());
     }
@@ -237,6 +246,7 @@ impl Resolve<WriteArgs> for UpdatePermissionOnTarget {
       permission,
     } = self;
 
+    crate::access::require_group_target(&user_target).await?;
     // Some extra checks relevant if user target is an actual User
     if let UserTarget::User(user_id) = &user_target {
       let user = get_user(user_id).await?;

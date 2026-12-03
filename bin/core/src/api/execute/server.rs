@@ -41,6 +41,7 @@ impl Resolve<ExecuteArgs> for StartContainer {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Execute).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -116,6 +117,7 @@ impl Resolve<ExecuteArgs> for RestartContainer {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Execute).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -193,6 +195,7 @@ impl Resolve<ExecuteArgs> for PauseContainer {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Execute).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -268,6 +271,7 @@ impl Resolve<ExecuteArgs> for UnpauseContainer {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Execute).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -347,6 +351,7 @@ impl Resolve<ExecuteArgs> for StopContainer {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Execute).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -426,6 +431,7 @@ impl Resolve<ExecuteArgs> for DestroyContainer {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Write).await?;
     let DestroyContainer {
       server,
       container,
@@ -510,6 +516,7 @@ impl Resolve<ExecuteArgs> for StartAllContainers {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Execute).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -581,6 +588,7 @@ impl Resolve<ExecuteArgs> for RestartAllContainers {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Execute).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -654,6 +662,7 @@ impl Resolve<ExecuteArgs> for PauseAllContainers {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Execute).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -725,6 +734,7 @@ impl Resolve<ExecuteArgs> for UnpauseAllContainers {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Execute).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -798,6 +808,7 @@ impl Resolve<ExecuteArgs> for StopAllContainers {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Execute).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -869,6 +880,7 @@ impl Resolve<ExecuteArgs> for PruneContainers {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Write).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -1481,6 +1493,7 @@ impl Resolve<ExecuteArgs> for PruneSystem {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Write).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,

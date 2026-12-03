@@ -99,13 +99,13 @@ impl Resolve<ReadArgs> for GetUpdate {
       .await
       .context("failed to query to db")?
       .context("no update exists with given id")?;
-    if user.admin || core_config().transparent_mode {
+    if user.admin || (!crate::access::active() && core_config().transparent_mode) {
       return Ok(update);
     }
     check_user_target_access(
       &update.target,
       user,
-      PermissionLevel::Read.into(),
+      if crate::access::active() { PermissionLevel::Read.logs() } else { PermissionLevel::Read.into() },
     )
     .await?;
     Ok(update)

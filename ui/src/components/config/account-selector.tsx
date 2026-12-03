@@ -1,3 +1,5 @@
+import { access, useAccess } from "@/components/permissions/access-api";
+import { useQuery } from "@tanstack/react-query";
 import { useRead } from "@/lib/hooks";
 import { ConfigItem } from "mogh_ui";
 import { Select, SelectProps } from "@mantine/core";
@@ -26,22 +28,24 @@ export default function AccountSelector({
   showLabel,
   ...selectProps
 }: AccountSelectorProps) {
+  const scoped = useAccess().data?.active && accountType === "git";
+  const permitted = useQuery({queryKey:["group-git-accounts"],queryFn:()=>access<{username:string;domain:string}[]>("git-accounts"),enabled:!!scoped});
   const [dbRequest, configRequest]:
     | ["ListGitProviderAccounts", "ListGitProvidersFromConfig"]
     | ["ListImageRegistryAccounts", "ListImageRegistriesFromConfig"] =
     accountType === "git"
       ? ["ListGitProviderAccounts", "ListGitProvidersFromConfig"]
       : ["ListImageRegistryAccounts", "ListImageRegistriesFromConfig"];
-  const dbAccounts = useRead(dbRequest, {}).data?.filter(
+  const dbAccounts = useRead(dbRequest, {}, {enabled:!scoped}).data?.filter(
     (account) => account.domain === provider,
   );
   const configParams =
     type === "None" ? {} : { target: id ? { type, id } : undefined };
-  const configProviders = useRead(configRequest, configParams).data?.filter(
+  const configProviders = useRead(configRequest, configParams, {enabled:!scoped}).data?.filter(
     (_provider) => _provider.domain === provider,
   );
 
-  const _accounts = new Set<string>();
+  const _accounts = new Set<string>(scoped ? permitted.data?.filter(a=>a.domain===provider).map(a=>a.username) : []);
   for (const account of dbAccounts ?? []) {
     if (account.username) {
       _accounts.add(account.username);

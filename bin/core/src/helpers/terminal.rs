@@ -24,6 +24,8 @@ pub async fn setup_target_for_user(
   init: Option<InitTerminal>,
   user: &User,
 ) -> anyhow::Result<(TerminalTarget, String, PeripheryClient)> {
+  crate::access::require_page(user,"Terminals",PermissionLevel::Execute).await?;
+  if init.as_ref().is_some_and(|i|!matches!(i.recreate, komodo_client::entities::terminal::TerminalRecreateMode::Never)) { crate::access::require_page(user,"Terminals",PermissionLevel::Write).await?; }
   match target {
     TerminalTarget::Server { server } => {
       setup_server_target_for_user(

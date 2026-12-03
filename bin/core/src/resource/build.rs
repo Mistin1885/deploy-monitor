@@ -97,6 +97,7 @@ impl super::KomodoResource for Build {
       };
 
     BuildListItem {
+      owner_group_id: build.owner_group_id.clone(),
       name: build.name,
       id: build.id,
       template: build.template,

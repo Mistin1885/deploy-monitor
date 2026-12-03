@@ -62,6 +62,7 @@ impl super::KomodoResource for Builder {
       ),
     };
     BuilderListItem {
+      owner_group_id: builder.owner_group_id.clone(),
       name: builder.name,
       id: builder.id,
       template: builder.template,

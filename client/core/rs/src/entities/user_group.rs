@@ -6,7 +6,7 @@ use crate::deserializers::string_list_deserializer;
 
 use super::{
   I64, MongoId, ResourceTargetVariant,
-  permission::PermissionLevelAndSpecifics,
+  permission::{PermissionLevel, PermissionLevelAndSpecifics},
 };
 
 /// Permission users at the group level.
@@ -53,6 +53,28 @@ pub struct UserGroup {
   #[cfg_attr(feature = "utoipa", schema(value_type = HashMap<ResourceTargetVariant, PermissionLevelAndSpecifics>))]
   pub all:
     IndexMap<ResourceTargetVariant, PermissionLevelAndSpecifics>,
+
+  /// Platform administration is granted by group membership, never user flags.
+  #[serde(default)]
+  pub platform_admin: bool,
+  /// Resource types members may create for this group.
+  #[serde(default)]
+  pub create: Vec<ResourceTargetVariant>,
+  /// Permissions members receive on resources owned by this group.
+  #[serde(default)]
+  pub owned: PermissionLevelAndSpecifics,
+  /// Git account usernames usable by members (tokens remain server-side).
+  #[serde(default)]
+  pub git_accounts: Vec<String>,
+  #[serde(default)]
+  pub git_write_accounts: Vec<String>,
+  /// Additional feature gates, intersected with resource permissions.
+  #[serde(default)]
+  #[cfg_attr(feature = "utoipa", schema(value_type = HashMap<String, PermissionLevel>))]
+  pub pages: IndexMap<String, PermissionLevel>,
+  /// Protected built-in group identifier, independent of display name.
+  #[serde(default)]
+  pub system: String,
 
   /// Unix time (ms) when user group last updated
   #[serde(default)]

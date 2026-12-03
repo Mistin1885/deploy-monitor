@@ -54,12 +54,13 @@ pub async fn get_user(user: &str) -> anyhow::Result<User> {
   if let Some(user) = admin_service_user(user) {
     return Ok(user);
   }
-  db_client()
+  let user = db_client()
     .users
     .find_one(id_or_username_filter(user))
     .await
     .context("Failed to query mongo for user")?
-    .with_context(|| format!("No user found matching '{user}'"))
+    .with_context(|| format!("No user found matching '{user}'"))?;
+  crate::access::project_user(user).await
 }
 
 pub async fn get_swarm_reachability(
@@ -288,6 +289,9 @@ pub async fn get_id_to_tags(
 pub async fn get_user_user_groups(
   user_id: &str,
 ) -> anyhow::Result<Vec<UserGroup>> {
+  if crate::access::active() {
+    if let Some(id) = user_id.strip_prefix("group:") { return Ok(vec![crate::access::group(id).await?]); }
+  }
   find_collect(
     &db_client().user_groups,
     doc! {

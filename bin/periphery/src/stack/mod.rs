@@ -21,6 +21,7 @@ use crate::{
 };
 
 pub mod write;
+pub mod managed;
 pub mod releases;
 pub mod ports;
 

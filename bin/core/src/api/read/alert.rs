@@ -67,7 +67,7 @@ impl Resolve<ReadArgs> for GetAlert {
       .await
       .context("failed to query db for alert")?
       .context("no alert found with given id")?;
-    if user.admin || core_config().transparent_mode {
+    if user.admin || (!crate::access::active() && core_config().transparent_mode) {
       return Ok(alert);
     }
     check_user_target_access(

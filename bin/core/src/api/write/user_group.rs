@@ -39,12 +39,15 @@ impl Resolve<WriteArgs> for CreateUserGroup {
     }
     let user_group = UserGroup {
       name: self.name,
+      owned: crate::access::owner_permissions(),
       id: Default::default(),
       everyone: Default::default(),
       users: Default::default(),
       all: Default::default(),
       updated_at: komodo_timestamp(),
+      ..Default::default()
     };
+    let _access_guard = crate::access::MUTATION.lock().await;
     let db = db_client();
     let id = db
       .user_groups
@@ -83,6 +86,8 @@ impl Resolve<WriteArgs> for RenameUserGroup {
           .status_code(StatusCode::FORBIDDEN),
       );
     }
+    let _access_guard = crate::access::MUTATION.lock().await;
+    crate::access::protect_group(&self.id, None).await?;
     let db = db_client();
     update_one_by_id(
       &db.user_groups,
@@ -120,6 +125,9 @@ impl Resolve<WriteArgs> for DeleteUserGroup {
       );
     }
 
+    let _access_guard = crate::access::MUTATION.lock().await;
+    crate::access::protect_group(&self.id, None).await?;
+    if crate::access::active() && crate::access::owned_count(&self.id).await? > 0 { return Err(anyhow!("Transfer owned resources before deleting this group").into()); }
     let db = db_client();
 
     let ug = find_one_by_id(&db.user_groups, &self.id)
@@ -164,6 +172,7 @@ impl Resolve<WriteArgs> for AddUserToUserGroup {
       );
     }
 
+    let _access_guard = crate::access::MUTATION.lock().await;
     let db = db_client();
 
     let filter = match ObjectId::from_str(&self.user) {
@@ -219,6 +228,7 @@ impl Resolve<WriteArgs> for RemoveUserFromUserGroup {
       );
     }
 
+    let _access_guard = crate::access::MUTATION.lock().await;
     let db = db_client();
 
     let filter = match ObjectId::from_str(&self.user) {
@@ -236,6 +246,9 @@ impl Resolve<WriteArgs> for RemoveUserFromUserGroup {
       Ok(id) => doc! { "_id": id },
       Err(_) => doc! { "name": &self.user_group },
     };
+    let current = crate::access::group(&self.user_group).await?;
+    let remaining:Vec<_> = current.users.iter().filter(|id|*id!=&user.id).cloned().collect();
+    crate::access::protect_group(&current.id, Some(&remaining)).await?;
     db.user_groups
       .update_one(
         filter.clone(),
@@ -274,6 +287,7 @@ impl Resolve<WriteArgs> for SetUsersInUserGroup {
       );
     }
 
+    let _access_guard = crate::access::MUTATION.lock().await;
     let db = db_client();
 
     let all_users = find_collect(&db.users, None, None)
@@ -297,6 +311,7 @@ impl Resolve<WriteArgs> for SetUsersInUserGroup {
       Ok(id) => doc! { "_id": id },
       Err(_) => doc! { "name": &self.user_group },
     };
+    crate::access::protect_group(&self.user_group, Some(&users)).await?;
     db.user_groups
       .update_one(filter.clone(), doc! { "$set": { "users": users } })
       .await
@@ -332,6 +347,8 @@ impl Resolve<WriteArgs> for SetEveryoneUserGroup {
       );
     }
 
+    let _access_guard = crate::access::MUTATION.lock().await;
+    crate::access::protect_group(&self.user_group, None).await?;
     let db = db_client();
 
     let filter = match ObjectId::from_str(&self.user_group) {

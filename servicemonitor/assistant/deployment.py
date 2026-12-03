@@ -1,0 +1,166 @@
+"""Bounded GitHub inspection, deployment-file policy, and deterministic handoff."""
+import base64
+import json
+import re
+from pathlib import PurePosixPath
+from urllib.parse import quote, urlparse
+import yaml
+from providers import request_json
+
+FALLBACK_PROMPT = '''Prepare this repository for Deploy Monitor (Docker Compose on a Linux LAN server).
+Inspect the actual project before changing files. Preserve application behavior.
+1. Add or update Dockerfile, compose.yaml and .dockerignore at explicit repository-relative paths.
+2. Install dependencies from the project's manifests and lockfiles; update those files if dependencies are missing. Do not hardcode every language package in Dockerfile.
+3. Use a production start command, listen on 0.0.0.0 inside the container, and document the container port. Make the published port configurable (for example ${APP_PORT:-18080}:3000).
+4. Keep build context and COPY paths inside the repo. Do not rely on files from the developer's machine. Avoid privileged containers, host networking and Docker socket mounts.
+5. Preserve data with named volumes when needed. Do not put secrets or production data in the image/repository. Provide .env.example with placeholders; distinguish build-time public variables from server-only secrets.
+6. Keep an existing database or Supabase connection unless a change is explicitly requested. Do not reset databases, run destructive migrations or silently change authentication/data models.
+7. Add a health check only when it accurately tests this app. Verify docker compose config, build, startup and HTTP behavior; report what was actually tested.
+8. Return the exact Deploy Monitor settings: repository branch, run directory, Compose path, Dockerfile path, build context, environment variable names, ports and volumes.
+Commit these changes or provide their full contents for review. Then I will refresh the source in Deploy Monitor and deploy again.
+If application architecture or database changes are required, explain them and ask for a decision before implementing them.'''
+
+SECRET_PATTERNS = [
+    (r'\b(?:gh[pousr]_[A-Za-z0-9_]{15,}|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]{15,}|AIza[A-Za-z0-9_-]{20,})','[REDACTED]'),
+    (r'(?i)(authorization\s*[:=]\s*)([^\n,]+)',r'\1[REDACTED]'),
+    (r'(?i)((?:password|secret|api[_-]?key|token)\s*[=:]\s*[\"\x27]?)([^\s\"\x27,}\n]+)',r'\1[REDACTED]'),
+    (r'(://[^/\s:@]+:)[^@\s]+@',r'\1[REDACTED]@'),
+]
+
+def redact(value, secrets=()):
+    text=value if isinstance(value,str) else json.dumps(value,ensure_ascii=False)
+    for secret in secrets:
+        if secret and len(secret)>3: text=text.replace(secret,'[REDACTED]')
+    for pattern,replacement in SECRET_PATTERNS:
+        text=re.sub(pattern,replacement,text)
+    return text
+
+def repo_name(value):
+    value=value.strip()
+    if value.startswith('https://'):
+        url=urlparse(value)
+        if url.hostname!='github.com' or url.username or url.password or url.query or url.fragment:
+            raise ValueError('Use a github.com repository URL without credentials.')
+        value=url.path.strip('/')
+    if value.endswith('.git'): value=value[:-4]
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',value) or '..' in value:
+        raise ValueError('Use owner/repository or https://github.com/owner/repository.')
+    return value
+
+def safe_path(path):
+    if not isinstance(path,str) or not path or len(path)>240 or not re.fullmatch(r'[A-Za-z0-9_./-]+',path):
+        raise ValueError('Invalid repository-relative file path')
+    if path.startswith('/') or any(p in ('','..','.git') for p in path.split('/')):
+        raise ValueError('Path must stay inside the repository and outside .git')
+    return path.removeprefix('./')
+
+def deployment_path(path):
+    path=safe_path(path)
+    name=PurePosixPath(path).name
+    if not (name in ('.dockerignore','.env.example') or re.fullmatch(r'Dockerfile(?:\.[\w-]+)?',name)
+            or re.fullmatch(r'(?:docker-)?compose(?:\.[\w-]+)?\.ya?ml',name)):
+        raise ValueError('Assistant edits are restricted to Dockerfile, Compose, .dockerignore and .env.example.')
+    return path
+
+def validate_files(files):
+    if not isinstance(files,list) or not 1<=len(files)<=12: raise ValueError('Provide 1–12 deployment files')
+    seen=set()
+    for file in files:
+        if not isinstance(file,dict) or set(file)-{'path','contents'}: raise ValueError('Invalid deployment file')
+        path=deployment_path(file['path'])
+        if path in seen: raise ValueError('Duplicate file path')
+        seen.add(path)
+        text=file['contents']
+        if not isinstance(text,str) or len(text.encode())>64000 or '\0' in text: raise ValueError('Invalid file contents')
+        if any(re.search(pattern,text) for pattern,_ in SECRET_PATTERNS[:1]):
+            raise ValueError('Remove credentials from deployment files')
+        if path.endswith(('.yaml','.yml')):
+            try: data=yaml.safe_load(text)
+            except yaml.YAMLError as e: raise ValueError('Invalid Compose YAML: '+str(e)[:600]) from None
+            if not isinstance(data,dict) or not isinstance(data.get('services'),dict) or not data['services']:
+                raise ValueError('Compose must contain services')
+            for volume in (data.get('volumes') or {}).values():
+                if isinstance(volume,dict) and (volume.get('driver_opts') or volume.get('driver') not in (None,'local')):
+                    raise ValueError('Custom volume drivers and host mount options require manual setup')
+            for section in ('secrets','configs'):
+                for entry in (data.get(section) or {}).values():
+                    if isinstance(entry,dict) and entry.get('file'): safe_path(entry['file'])
+            if data.get('include'): raise ValueError('Compose include requires manual review outside the assistant')
+            for name,s in data['services'].items():
+                if not isinstance(s,dict): raise ValueError('Invalid service')
+                if s.get('privileged') or s.get('network_mode')=='host' or s.get('pid')=='host' or s.get('ipc')=='host' or s.get('devices') or s.get('cap_add'):
+                    raise ValueError('Privileged/host access is outside assistant deployment preparation')
+                for entry in ([s['env_file']] if isinstance(s.get('env_file'),str) else s.get('env_file',[])):
+                    safe_path(entry.get('path','') if isinstance(entry,dict) else entry)
+                if s.get('extends'): raise ValueError('Compose extends requires manual review')
+                for v in s.get('volumes',[]):
+                    if isinstance(v,dict):
+                        if v.get('type')=='bind': raise ValueError('Use named volumes; host bind mounts require manual setup')
+                    elif isinstance(v,str):
+                        source=v.split(':')[0]
+                        if source.startswith(('/','.','~','$')) or 'docker.sock' in v:
+                            raise ValueError('Use named volumes; host bind mounts require manual setup')
+                build=s.get('build')
+                if build:
+                    context=build.get('context','.') if isinstance(build,dict) else build
+                    if context!='.': safe_path(context)
+                    if ':' in context or '$' in context: raise ValueError('Build context must be local to this repository')
+                    if isinstance(build,dict):
+                        safe_path(build.get('dockerfile','Dockerfile'))
+                        if build.get('privileged') or build.get('entitlements') or build.get('network')=='host' or build.get('additional_contexts'):
+                            raise ValueError('Build host access/additional contexts require manual setup')
+    return files
+
+class Github:
+    def __init__(self, repo, token=''):
+        self.repo=repo_name(repo)
+        self.headers={'Accept':'application/vnd.github+json','User-Agent':'Deploy-Monitor-Assistant','X-GitHub-Api-Version':'2022-11-28'}
+        if token: self.headers['Authorization']='Bearer '+token
+
+    def request(self,path,body=None,method=None):
+        return request_json('https://api.github.com/repos/'+self.repo+'/'+path,body,self.headers,method)
+
+    def head(self,branch):
+        return self.request('commits/'+quote(branch,safe=''))['sha']
+
+    def file(self,path,commit):
+        path=safe_path(path)
+        if PurePosixPath(path).name.startswith('.env') and not path.endswith('.env.example'):
+            raise ValueError('Secret environment files are excluded')
+        if any(x in path.lower() for x in ['credential','id_rsa','.pem','.key']): raise ValueError('Sensitive file is excluded')
+        result=self.request('contents/'+quote(path,safe='/')+'?ref='+quote(commit,safe=''))
+        if not isinstance(result,dict) or result.get('type')!='file' or result.get('size',0)>64000:
+            raise ValueError('Only regular text files up to 64 KB can be inspected')
+        return base64.b64decode(result.get('content',''),validate=False).decode('utf-8')
+
+    def inspect(self,branch):
+        sha=self.head(branch)
+        tree=self.request('git/trees/'+sha+'?recursive=1')
+        entries=[x for x in tree.get('tree',[]) if x.get('type')=='blob' and x.get('mode') in ('100644','100755')]
+        paths=[x['path'] for x in entries][:3000]
+        selected=[]
+        for path in paths:
+            name=PurePosixPath(path).name.lower()
+            if name in ('package.json','pyproject.toml','requirements.txt','readme.md','cargo.toml','go.mod','.env.example','.dockerignore') or name.startswith('dockerfile') or name in ('compose.yaml','compose.yml','docker-compose.yml','docker-compose.yaml'):
+                selected.append(path)
+        selected.sort(key=lambda x:(x.count('/'),len(x)))
+        files=[]; size=0
+        for path in selected[:18]:
+            try:
+                contents=self.file(path,sha)
+            except (ValueError,UnicodeDecodeError): continue
+            contents=redact(contents)[:6000]
+            if size+len(contents)>18000: break
+            files.append({'path':path,'contents':contents}); size+=len(contents)
+        return dict(repo=self.repo,branch=branch,commit=sha,paths=paths,files=files,truncated=tree.get('truncated',False) or len(entries)>3000)
+
+    def commit(self,branch,expected,files,message):
+        validate_files(files)
+        if self.head(branch)!=expected: raise ValueError('Repository changed since review. Inspect and review the new version.')
+        parent=self.request('git/commits/'+expected)
+        tree=self.request('git/trees',dict(base_tree=parent['tree']['sha'],tree=[
+            dict(path=f['path'],mode='100644',type='blob',content=f['contents']) for f in files]))
+        commit=self.request('git/commits',dict(message=message,tree=tree['sha'],parents=[expected]))
+        # Never force-push. A concurrent branch update is rejected by GitHub.
+        self.request('git/refs/heads/'+quote(branch,safe=''),dict(sha=commit['sha'],force=False),'PATCH')
+        return commit['sha']

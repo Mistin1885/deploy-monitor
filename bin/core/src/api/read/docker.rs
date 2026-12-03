@@ -81,6 +81,7 @@ impl Resolve<ReadArgs> for ListAllContainers {
     self,
     ReadArgs { user }: &ReadArgs,
   ) -> mogh_error::Result<ListAllContainersResponse> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Read).await?;
     let all_tags = if self.tags.is_empty() {
       vec![]
     } else {
@@ -181,6 +182,7 @@ impl Resolve<ReadArgs> for ListContainers {
     self,
     ReadArgs { user }: &ReadArgs,
   ) -> mogh_error::Result<ListContainersResponse> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Read).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -203,6 +205,7 @@ impl Resolve<ReadArgs> for InspectContainer {
     self,
     ReadArgs { user }: &ReadArgs,
   ) -> mogh_error::Result<Container> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Read).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -236,6 +239,7 @@ impl Resolve<ReadArgs> for GetResourceMatchingContainer {
     self,
     ReadArgs { user }: &ReadArgs,
   ) -> mogh_error::Result<GetResourceMatchingContainerResponse> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Read).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -322,6 +326,7 @@ impl Resolve<ReadArgs> for GetContainerLog {
     self,
     ReadArgs { user }: &ReadArgs,
   ) -> mogh_error::Result<Log> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Read).await?;
     let GetContainerLog {
       server,
       container,
@@ -352,6 +357,7 @@ impl Resolve<ReadArgs> for SearchContainerLog {
     self,
     ReadArgs { user }: &ReadArgs,
   ) -> mogh_error::Result<Log> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Read).await?;
     let SearchContainerLog {
       server,
       container,
@@ -386,6 +392,7 @@ impl Resolve<ReadArgs> for ListComposeProjects {
     self,
     ReadArgs { user }: &ReadArgs,
   ) -> mogh_error::Result<ListComposeProjectsResponse> {
+    crate::access::require_page(user,"Containers",PermissionLevel::Read).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,

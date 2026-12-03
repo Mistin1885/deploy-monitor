@@ -22,6 +22,8 @@ export default function DeleteUserGroup({ group }: { group: Types.UserGroup }) {
     },
   });
 
+  if (group.system === "admins") return null;
+
   return (
     <ConfirmModal
       icon={<ICONS.Delete size="1rem" />}

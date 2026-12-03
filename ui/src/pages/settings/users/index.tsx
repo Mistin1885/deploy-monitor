@@ -1,3 +1,4 @@
+import { MigrationReview } from "@/components/permissions/group-access";
 import { Group, Stack } from "@mantine/core";
 import SettingsUserGroups from "./groups";
 import {
@@ -35,6 +36,7 @@ export default function SettingsUsers() {
   const filtered = filterBySplit(users, search, (user) => user.username);
   return (
     <Stack gap="xl">
+      <MigrationReview />
       <SettingsUserGroups search={search} setSearch={setSearch} />
 
       <Section

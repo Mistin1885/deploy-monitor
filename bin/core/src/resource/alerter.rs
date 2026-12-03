@@ -37,6 +37,7 @@ impl super::KomodoResource for Alerter {
     alerter: Resource<Self::Config, Self::Info>,
   ) -> Self::ListItem {
     AlerterListItem {
+      owner_group_id: alerter.owner_group_id.clone(),
       name: alerter.name,
       id: alerter.id,
       template: alerter.template,

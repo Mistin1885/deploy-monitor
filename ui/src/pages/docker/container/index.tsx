@@ -1,3 +1,4 @@
+import { usePageAccess } from "@/components/permissions/access-api";
 import { ContainerPort } from "@/components/docker/container-ports";
 import DockerResourceLink from "@/components/docker/link";
 import { containerStateIntention } from "@/lib/color";
@@ -50,7 +51,8 @@ function ContainerInner({
 }) {
   const server = useServer(serverId);
   useSetTitle(`${server?.name} | Container | ${containerName}`);
-  const { specific } = usePermissions({
+  const pageAccess = usePageAccess("Containers");
+  const { specific, canExecute } = usePermissions({
     type: "Server",
     id: serverId,
   });
@@ -133,7 +135,7 @@ function ContainerInner({
       }
       executions={
         <>
-          {Object.entries(ContainerExecutions).map(([key, Execution]) => (
+          {Object.entries(ContainerExecutions).filter(([key])=>canExecute && (key==="DestroyContainer"?pageAccess.canWrite:pageAccess.canExecute)).map(([key, Execution]) => (
             <Execution
               key={key}
               serverId={serverId}

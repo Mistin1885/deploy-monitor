@@ -72,6 +72,7 @@ impl super::KomodoResource for Procedure {
       &ResourceTarget::Procedure(procedure.id.clone()),
     );
     ProcedureListItem {
+      owner_group_id: procedure.owner_group_id.clone(),
       name: procedure.name,
       id: procedure.id,
       template: procedure.template,

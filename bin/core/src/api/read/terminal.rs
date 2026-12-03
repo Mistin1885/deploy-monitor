@@ -33,6 +33,7 @@ impl Resolve<ReadArgs> for ListTerminals {
     self,
     ReadArgs { user }: &ReadArgs,
   ) -> mogh_error::Result<ListTerminalsResponse> {
+    crate::access::require_page(user,"Terminals",PermissionLevel::Read).await?;
     let mut terminals = match self.target {
       None => {
         list_all_terminals_for_user(user, self.use_names).await?

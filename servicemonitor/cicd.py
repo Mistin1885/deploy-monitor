@@ -208,7 +208,7 @@ class Pipeline:
                     self.command(COMPOSE + ["up", "-d", "--no-build"], monitor=True)
                     self.record("verify")
                     self.command(["python3", str(D / "verify.py")])
-                    for service in ("core", "periphery"):
+                    for service in ("core", "periphery", "assistant"):
                         container = capture(COMPOSE + ["ps", "-q", service])
                         actual = capture(["docker", "inspect", "--format",
                                           '{{index .Config.Labels "org.opencontainers.image.revision"}}', container])

@@ -43,6 +43,8 @@ services:
       - "127.0.0.1:${BU18_CORE_PORT:-19120}:9120"
     environment:
       TZ: Asia/Taipei
+      ASSISTANT_URL: http://assistant:9130
+      ASSISTANT_BRIDGE_TOKEN: ${ASSISTANT_BRIDGE_TOKEN:?Run prepare first}
       KOMODO_HOST: ${KOMODO_HOST:-http://127.0.0.1:9120}
       KOMODO_TITLE: Deploy Monitor
       KOMODO_DATABASE_ADDRESS: mongo:27017
@@ -93,6 +95,29 @@ services:
       - /proc:/proc:ro
       - ${PERIPHERY_ROOT_DIRECTORY}:${PERIPHERY_ROOT_DIRECTORY}
 
+  assistant:
+    image: servicemonitor/deploy-monitor-assistant:local
+    build:
+      context: ..
+      dockerfile: servicemonitor/Dockerfile.assistant
+      args:
+        SOURCE_REVISION: ${SOURCE_REVISION:-unknown}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      CORE_URL: http://core:9120
+      ASSISTANT_BRIDGE_TOKEN: ${ASSISTANT_BRIDGE_TOKEN:?Run prepare first}
+      ASSISTANT_SECRET_KEY: ${ASSISTANT_SECRET_KEY:?Run prepare first}
+    volumes:
+      - assistant-data:/data
+    labels:
+      komodo.skip: "true"
+
   gateway:
     image: servicemonitor/deploy-monitor-gateway:local
     build:
@@ -110,6 +135,7 @@ services:
       komodo.skip: "true"
 
 volumes:
+  assistant-data:
   mongo-data:
   mongo-config:
   keys:

@@ -46,6 +46,14 @@ def prepare():
         fd = os.open(env, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         with os.fdopen(fd, 'w') as f:
             f.write('\n'.join(f"{k}=\'{v}\'" for k, v in values.items()) + '\n')
+    # Generate assistant secrets once; preserve all existing platform credentials.
+    existing = env.read_text()
+    missing = [name for name in ('ASSISTANT_BRIDGE_TOKEN', 'ASSISTANT_SECRET_KEY')
+               if not any(line.startswith(name + '=') for line in existing.splitlines())]
+    if missing:
+        with env.open('a') as output:
+            output.write('\n' + '\n'.join(f"{name}='{secrets.token_hex(32)}'" for name in missing) + '\n')
+        env.chmod(0o600)
     print(f'Deployment source: {REPO}')
     print(f'Deployment configuration: {deploy}')
     print('Preparation complete. No containers were changed.')

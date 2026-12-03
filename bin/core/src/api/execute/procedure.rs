@@ -137,7 +137,7 @@ fn resolve_inner(
 
     let update = Mutex::new(update);
 
-    let res = execute_procedure(&procedure, &update, cancel).await;
+    let res = execute_procedure(&procedure, &user, &update, cancel).await;
 
     procedure_cancel_cache().remove(&procedure.id).await;
 

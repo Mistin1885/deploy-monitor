@@ -1,3 +1,4 @@
+import { usePageAccess } from "@/components/permissions/access-api";
 import TerminalTargetLink from "@/pages/terminals/target-link";
 import ListPagination from "@/components/list-pagination";
 import { useDebouncedTermSearch, useRead, useSetTitle } from "@/lib/hooks";
@@ -19,6 +20,7 @@ const TERMINAL_SORT_KEYS = Object.values(Types.TerminalSortBy);
 
 export default function Terminals() {
   useSetTitle("Terminals");
+  const pageAccess = usePageAccess("Terminals");
 
   const [page, setPage] = useState(0);
 
@@ -108,7 +110,7 @@ export default function Terminals() {
               header: ({ column }) => (
                 <SortableHeader column={column} title="Name" />
               ),
-              cell: ({ row }) => (
+              cell: ({ row }) => pageAccess.canExecute ? (
                 <Link
                   to={terminalLink(row.original)}
                   onClick={(e) => {
@@ -120,7 +122,7 @@ export default function Terminals() {
                     {row.original.name}
                   </Group>
                 </Link>
-              ),
+              ) : <Text>{row.original.name}</Text>,
             },
             {
               id: "Target",

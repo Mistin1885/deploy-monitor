@@ -33,13 +33,18 @@ try:
         time.sleep(2)
     expect('Local UI',http('/',port),200)
     expect('Local API reference',http('/docs',port),200)
+    if http('/ai/status',port) not in (401,403): raise RuntimeError('Assistant must reject unauthenticated requests')
+    print('PASS: Assistant requires authentication')
     expect('Webhook blocked at gateway',http('/listener/github/stack/test/deploy',port),404)
     expect('Webhook blocked at Core',http('/listener/github/stack/test/deploy',core_port),404)
-    for service in ['core','periphery','gateway']:
+    for service in ['core','periphery','gateway','assistant']:
         container=run(COMPOSE+['ps','-q',service])
         if not container: raise RuntimeError(f'{service} is not running')
         details=json.loads(run(['docker','inspect',container]))[0]
         expect(f'{service} running', details['State']['Running'],True)
+        if service == 'assistant':
+            run(COMPOSE+['exec','-T','assistant','python','-c',"import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:9130/health',timeout=3).status==200"])
+            print('PASS: Assistant health')
         if service != 'gateway':
             # Container config retains the labels copied from its built image,
             # even if Docker has garbage-collected the old image manifest.

@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useInvalidate, useRead, useWrite } from "@/lib/hooks";
 import { levelSortingFn } from "@/lib/utils";
 import {
@@ -7,7 +8,7 @@ import {
 } from "@/resources";
 import { DataTable, SortableHeader, filterBySplit } from "mogh_ui";
 import { Section, SectionProps } from "mogh_ui";
-import { Group, Text } from "@mantine/core";
+import { Button, Group, Modal, Stack, Text, TextInput } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { Types } from "komodo_client";
 import { useState } from "react";
@@ -39,8 +40,14 @@ export default function BasePermissionsSection({
   );
 
   const inv = useInvalidate();
-  const { mutate: update } = useWrite("UpdatePermissionOnResourceType", {
+  const qc = useQueryClient();
+  const [pending, setPending] = useState<Types.UpdatePermissionOnResourceType | null>(null);
+  const [confirmation, setConfirmation] = useState("");
+  const { mutate: update, isPending: saving } = useWrite("UpdatePermissionOnResourceType", {
     onSuccess: () => {
+      setPending(null);
+      setConfirmation("");
+      qc.invalidateQueries();
       notifications.show({
         message: "Updated permissions on target.",
         color: "green",
@@ -52,6 +59,13 @@ export default function BasePermissionsSection({
       }
     },
   });
+
+  const requestUpdate = (request: Types.UpdatePermissionOnResourceType) => {
+    if (userTarget.type === "UserGroup") {
+      setConfirmation("");
+      setPending(request);
+    } else update(request);
+  };
 
   const all = userTarget.type === "User" ? user?.all : group?.all;
   const permissions = RESOURCE_TARGETS.map((type) => {
@@ -68,6 +82,8 @@ export default function BasePermissionsSection({
       item.specific.length !== 0,
   );
 
+  const pendingPermission = typeof pending?.permission === "string" ? {level:pending.permission,specific:[]} : pending?.permission;
+
   const filtered = filterBySplit(permissions, search, (p) => p.type);
 
   return (
@@ -82,7 +98,7 @@ export default function BasePermissionsSection({
             ? "No group matching ID"
             : undefined
       }
-      title="Base Permissions on Resource Types"
+      title={userTarget.type === "UserGroup" ? "Global access to every resource" : "Base Permissions on Resource Types"}
       titleFz="h3"
       actions={
         <Group>
@@ -96,6 +112,18 @@ export default function BasePermissionsSection({
       }
       {...sectionProps}
     >
+      {userTarget.type === "UserGroup" && <Text mb="md">These grants apply to every existing and future resource of the selected type, including resources owned by other groups. For access to selected resources only, leave this section at No role with no additional permissions and use Shared resource grants below.</Text>}
+      <Modal opened={!!pending} onClose={() => !saving && setPending(null)} title="Confirm global access change" centered>
+        <Stack>
+          <Text>This changes {group?.name}'s access to every {pending?.resource_type === "Stack" ? "Deployment" : pending?.resource_type}, across all owner groups. Individual resource grants do not restrict global access.</Text>
+          <Text>New role: {({None:"No role",Read:"Viewer",Execute:"Operator",Write:"Maintainer"} as Record<string,string>)[pendingPermission?.level ?? "None"]} · Additional permissions: {pendingPermission?.specific?.join(", ") || "None"}</Text>
+          <TextInput label={`Type ${group?.name ?? ""} to confirm`} value={confirmation} onChange={e => setConfirmation(e.currentTarget.value)} />
+          <Group justify="flex-end">
+            <Button variant="default" disabled={saving} onClick={() => setPending(null)}>Cancel</Button>
+            <Button color="orange" loading={saving} disabled={!pending || !group?.name || confirmation !== group.name} onClick={() => pending && update(pending)}>Confirm global access</Button>
+          </Group>
+        </Stack>
+      </Modal>
       <DataTable
         tableKey="base-permissions-v1"
         data={filtered}
@@ -127,7 +155,7 @@ export default function BasePermissionsSection({
               <PermissionLevelSelector
                 level={row.original.level ?? Types.PermissionLevel.None}
                 onChange={(level) => {
-                  update({
+                  requestUpdate({
                     user_target: userTarget,
                     resource_type: row.original.type,
                     permission: {
@@ -147,7 +175,7 @@ export default function BasePermissionsSection({
                   type={row.original.type}
                   specific={row.original.specific}
                   onChange={(specific) => {
-                    update({
+                    requestUpdate({
                       user_target: userTarget,
                       resource_type: row.original.type,
                       permission: {

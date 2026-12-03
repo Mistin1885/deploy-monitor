@@ -34,6 +34,7 @@ pub async fn handler(
       return;
     };
 
+    let mut recheck = query.clone(); recheck.init = None;
     let (periphery, response) =
       match setup_forwarding(query, &user).await {
         Ok(response) => response,
@@ -46,7 +47,7 @@ pub async fn handler(
         }
       };
 
-    forward_ws_channel(periphery, client_socket, response).await
+    forward_ws_channel(periphery, client_socket, response, user, recheck).await
   })
 }
 
@@ -72,6 +73,8 @@ async fn forward_ws_channel(
     sender: periphery_sender,
     receiver: mut periphery_receiver,
   }: ConnectTerminalResponse,
+  user: User,
+  recheck: ConnectTerminalQuery,
 ) {
   let (mut client_send, mut client_receive) = client_socket.split();
   let cancel = CancellationToken::new();
@@ -81,8 +84,15 @@ async fn forward_ws_channel(
   trace!("starting ws exchange");
 
   let core_to_periphery = async {
+    let mut permission_tick = tokio::time::interval(std::time::Duration::from_secs(5));
     loop {
       let client_recv_res = tokio::select! {
+        _ = permission_tick.tick() => {
+          let current = super::check_user_valid(&user.id).await;
+          let allowed = match current { Ok(current) => setup_target_for_user(recheck.target.clone(), recheck.terminal.clone(), None, &current).await.is_ok(), Err(_) => false };
+          if !allowed { cancel.cancel(); break; }
+          continue;
+        },
         res = client_receive.next() => res,
         _ = cancel.cancelled() => break,
       };

@@ -1,3 +1,6 @@
+import { access, useAccess } from "@/components/permissions/access-api";
+import { useQuery } from "@tanstack/react-query";
+import { Select as TargetSelect } from "@mantine/core";
 import DeploymentPorts from "./ports";
 import {
   usePermissions,
@@ -65,6 +68,8 @@ export default function StackConfig({
   id: string;
   titleOther: ReactNode;
 }) {
+  const groupAccess = useAccess().data?.active;
+  const targets = useQuery({queryKey:["deployment-targets"],queryFn:()=>access<{id:string;name:string}[]>("targets"),enabled:!!groupAccess});
   const [show, setShow] = useLocalStorage({
     key: `stack-${id}-show`,
     defaultValue: {
@@ -199,6 +204,7 @@ export default function StackConfig({
               }
               description="Select the Server to deploy on."
             >
+              {groupAccess ? <TargetSelect label="Deployment target" value={server_id} data={(targets.data??[]).map(t=>({value:t.id,label:t.name}))} onChange={value=>set({server_id:value??"",swarm_id:""})} disabled={disabled} clearable /> : (
               <ResourceSelector
                 type="Server"
                 selected={server_id}
@@ -206,6 +212,7 @@ export default function StackConfig({
                 disabled={disabled}
                 clearable
               />
+              )}
             </ConfigItem>
           );
         },

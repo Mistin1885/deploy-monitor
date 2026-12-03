@@ -326,6 +326,7 @@ async fn handler(
     "READ REQUEST",
   );
 
+  if method.to_string().ends_with("Summary") { crate::access::require_page(&user,"Dashboard",PermissionLevel::Read).await?; }
   let res = request.resolve(&ReadArgs { user }).await;
 
   if let Err(e) = &res {

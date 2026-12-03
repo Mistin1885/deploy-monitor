@@ -27,7 +27,7 @@ impl Resolve<ReadArgs> for GetUserGroup {
     // Don't allow non admin users to get UserGroups they aren't a part of.
     if !user.admin {
       // Filter for only UserGroups which contain the users id
-      filter.insert("users", &user.id);
+      filter.insert("$or", database::bson::to_bson(&vec![doc!{"users":&user.id},doc!{"everyone":true}])?);
     }
     let res = db_client()
       .user_groups
@@ -46,7 +46,7 @@ impl Resolve<ReadArgs> for ListUserGroups {
   ) -> mogh_error::Result<ListUserGroupsResponse> {
     let mut filter = Document::new();
     if !user.admin {
-      filter.insert("users", &user.id);
+      filter.insert("$or", database::bson::to_bson(&vec![doc!{"users":&user.id},doc!{"everyone":true}])?);
     }
     let res = find_collect(
       &db_client().user_groups,

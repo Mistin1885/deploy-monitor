@@ -1,0 +1,14 @@
+FROM python:3.12-slim
+WORKDIR /app
+COPY servicemonitor/assistant/requirements.txt ./
+RUN --mount=type=cache,id=deploy-monitor-assistant-pip,target=/root/.cache/pip pip install -r requirements.txt
+COPY servicemonitor/assistant ./
+RUN python -m unittest discover -s tests -p 'test_*.py'
+RUN useradd --uid 10001 --create-home assistant && mkdir /data && chown assistant:assistant /data
+USER assistant
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ARG SOURCE_REVISION=unknown
+LABEL org.opencontainers.image.source="https://github.com/Mistin1885/deploy-monitor"
+LABEL org.opencontainers.image.revision=$SOURCE_REVISION
+HEALTHCHECK --interval=15s --timeout=3s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9130/health',timeout=2)"
+CMD ["python", "server.py"]

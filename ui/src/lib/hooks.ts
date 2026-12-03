@@ -1,3 +1,4 @@
+import { useAccess, usePageAccess } from "@/components/permissions/access-api";
 import { KOMODO_BASE_URL } from "@/main";
 import { KomodoClient, MoghAuth, Types } from "komodo_client";
 import {
@@ -588,6 +589,8 @@ export function useFilterByUpdateAvailable(): [boolean, () => void] {
 }
 
 export function usePermissions({ type, id }: Types.ResourceTarget) {
+  const access = useAccess().data;
+  const terminalPage = usePageAccess("Terminals");
   const user = useUser().data;
   const perms = useRead(
     "GetPermission",
@@ -647,7 +650,7 @@ export function usePermissions({ type, id }: Types.ResourceTarget) {
     specific.includes(Types.SpecificPermission.Processes),
   ];
 
-  const canCreate =
+  const canCreate = access?.active ? access.groups.some(g => g.create?.includes(type)) :
     type === "Server"
       ? user?.admin ||
         (!disable_non_admin_create && user?.create_server_permissions)
@@ -668,7 +671,7 @@ export function usePermissions({ type, id }: Types.ResourceTarget) {
     specific,
     specificLogs,
     specificInspect,
-    specificTerminal,
+    specificTerminal: specificTerminal && terminalPage.canExecute,
     specificAttach,
     specificProcesses,
   };
@@ -676,7 +679,9 @@ export function usePermissions({ type, id }: Types.ResourceTarget) {
 
 export function useTerminalTargetPermissions(target: Types.TerminalTarget) {
   const resourceTarget = resourceTargetFromTerminalTarget(target);
-  return usePermissions(resourceTarget);
+  const permissions = usePermissions(resourceTarget);
+  const page = usePageAccess("Terminals");
+  return {...permissions,canWrite:permissions.canWrite && page.canWrite,canExecute:permissions.canExecute && page.canExecute};
 }
 
 const templatesQueryBehaviorAtom =
@@ -690,6 +695,7 @@ export function useTemplatesQueryBehavior() {
 }
 
 export type SettingsView =
+  | "AI Assistant"
   | "Variables"
   | "Tags"
   | "Builders"

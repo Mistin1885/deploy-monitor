@@ -135,6 +135,7 @@ pub fn spawn_schedule_executor() {
                     }
                   };
 
+                  let actor = match crate::access::owner_actor(&procedure.owner_group_id, procedure_user()).await { Ok(actor)=>actor, Err(e)=>{warn!("Scheduled group identity unavailable: {e}");return;} };
                   if procedure.config.schedule_alert {
                     let alert = Alert {
                       id: Default::default(),
@@ -159,7 +160,7 @@ pub fn spawn_schedule_executor() {
                     });
                   let update = match init_execution_update(
                     &request,
-                    procedure_user(),
+                    &actor,
                   )
                   .await
                   {
@@ -178,7 +179,7 @@ pub fn spawn_schedule_executor() {
                   };
                   if let Err(e) = request
                     .resolve(&ExecuteArgs {
-                      user: procedure_user().to_owned(),
+                      user: actor,
                       update,
                       task_id: Uuid::new_v4(),
                     })

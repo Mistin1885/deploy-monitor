@@ -14,6 +14,8 @@ pub mod read;
 pub mod write;
 
 mod listener;
+mod assistant;
+mod access;
 mod openapi;
 mod terminal;
 mod ws;
@@ -34,6 +36,8 @@ pub fn app() -> Router {
     .nest("/write", write::router())
     .nest("/execute", execute::router())
     .nest("/terminal", terminal::router())
+    .nest("/ai", assistant::router())
+    .nest("/access", access::router())
     // Deploy Monitor: explicit rejection, including direct loopback requests to Core.
     .route("/listener", axum::routing::any(|| async { axum::http::StatusCode::NOT_FOUND }))
     .route("/listener/{*path}", axum::routing::any(|| async { axum::http::StatusCode::NOT_FOUND }))

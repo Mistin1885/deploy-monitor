@@ -1,3 +1,4 @@
+import { GroupPolicy, PageAccessPolicy } from "@/components/permissions/group-access";
 import UserTable from "@/components/user/table";
 import { useInvalidate, useRead, useUser, useWrite } from "@/lib/hooks";
 import { ICONS } from "@/lib/icons";
@@ -85,9 +86,9 @@ export default function UserGroup() {
             name={group?.name}
             icon={ICONS.UserGroup}
             intent="Good"
-            onRename={(name) => rename({ id: groupId, name })}
+            onRename={group?.system === "admins" ? undefined : (name) => rename({ id: groupId, name })}
             renamePending={renamePending}
-            action={<DeleteUserGroup groupId={groupId} />}
+            action={group?.system !== "admins" && <DeleteUserGroup groupId={groupId} />}
           />
           <DividedChildren px="md">
             <Text>User Group</Text>
@@ -116,6 +117,7 @@ export default function UserGroup() {
               <Group ml="md">
                 {!group?.everyone && <UserGroupAddUser groupId={groupId} />}
                 <LabelledSwitch
+                  disabled={group?.system === "admins"}
                   label="Everyone"
                   checked={group?.everyone}
                   onCheckedChange={(everyone) =>
@@ -141,6 +143,7 @@ export default function UserGroup() {
                       : false,
                   ) ?? []
                 }
+                userRemoveDisabled={(id) => group?.system === "admins" && !users?.some(u => u.enabled && u._id?.$oid !== id && group.users?.includes(u._id?.$oid ?? ""))}
                 onUserRemove={(user) =>
                   removeMutate({ user_group: groupId, user })
                 }
@@ -148,6 +151,9 @@ export default function UserGroup() {
             )}
           </Section>
 
+          {group && <PageAccessPolicy key={`pages-${groupId}`} group={group} />}
+          {group && <GroupPolicy key={groupId} group={group} />}
+          {group?.system !== "admins" && <>
           <BasePermissionsSection
             userTarget={{ type: "UserGroup", id: groupId }}
             mt="md"
@@ -156,6 +162,7 @@ export default function UserGroup() {
             userTarget={{ type: "UserGroup", id: groupId }}
             mt="md"
           />
+          </>}
         </Stack>
       </EntityPage>
     </PageGuard>

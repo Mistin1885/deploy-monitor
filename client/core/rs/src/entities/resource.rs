@@ -41,6 +41,14 @@ where
   /// This is guaranteed unique among others of the same resource type.
   pub name: String,
 
+  /// Group responsible for this resource. Creator identity is audit-only.
+  #[serde(default)]
+  #[builder(default)]
+  pub owner_group_id: String,
+  #[serde(default)]
+  #[builder(default)]
+  pub created_by: String,
+
   /// A description for the resource
   #[serde(default)]
   #[builder(default)]
@@ -84,6 +92,8 @@ impl<C: Default, I: Default> Default for Resource<C, I> {
       id: String::new(),
       name: String::from("temp-resource"),
       description: String::new(),
+      owner_group_id: String::new(),
+      created_by: String::new(),
       template: Default::default(),
       tags: Vec::new(),
       info: I::default(),
@@ -105,6 +115,8 @@ pub struct ResourceListItem<Info> {
   pub resource_type: ResourceTargetVariant,
   /// The resource name
   pub name: String,
+  #[serde(default)]
+  pub owner_group_id: String,
   /// Whether resource is a template
   pub template: bool,
   /// Tag Ids

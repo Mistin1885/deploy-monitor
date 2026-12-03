@@ -110,6 +110,7 @@ impl Resolve<ExecuteArgs> for RunAction {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    if crate::access::active() && !user.admin { return Err(anyhow::anyhow!("Platform administration is required to execute host automation scripts").into()); }
     let mut action = get_check_permissions::<Action>(
       &self.action,
       user,
@@ -500,6 +501,7 @@ impl Resolve<ExecuteArgs> for CancelAction {
       task_id,
     }: &ExecuteArgs,
   ) -> Result<Self::Response, Self::Error> {
+    if crate::access::active() && !user.admin { return Err(anyhow::anyhow!("Platform administration is required to execute host automation scripts").into()); }
     let action = get_check_permissions::<Action>(
       &self.action,
       user,

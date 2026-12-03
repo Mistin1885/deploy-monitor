@@ -1,3 +1,4 @@
+import { usePageAccess } from "@/components/permissions/access-api";
 import { fmtUpperCamelcase, sendCopyNotification } from "mogh_ui";
 import { useExecute, useRead, useSelectedDockerResources } from "@/lib/hooks";
 import { ICONS } from "@/lib/icons";
@@ -101,11 +102,14 @@ function DockerBatchExecutionsDropdownMenu({
   onSelect: (item: DockerExecution) => void;
   disabled: boolean;
 }) {
+  const pageAccess = usePageAccess("Containers");
   const executions = DOCKER_EXECUTIONS[type];
   const width = useMatches({
     base: "target",
     xs: 250,
   });
+
+  if (type === "Container" && !pageAccess.canExecute) return null;
 
   if (executions.length === 0) {
     return (
@@ -148,8 +152,9 @@ function DockerBatchExecutionsDropdownMenu({
             </Menu.Item>
           ))}
 
-          {executions.length > 0 && <Divider />}
+          {executions.length > 0 && (type !== "Container" || pageAccess.canWrite) && <Divider />}
 
+          {(type !== "Container" || pageAccess.canWrite) && (
           <Menu.Item
             onClick={() => onSelect(DELETE_EXECUTIONS[type])}
             renderRoot={(props) => (
@@ -164,6 +169,7 @@ function DockerBatchExecutionsDropdownMenu({
           >
             {fmtUpperCamelcase(DELETE_EXECUTIONS[type].replaceAll(type, ""))}
           </Menu.Item>
+          )}
         </Stack>
       </Menu.Dropdown>
     </Menu>

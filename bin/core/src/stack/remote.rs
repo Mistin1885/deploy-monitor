@@ -54,6 +54,10 @@ pub async fn get_repo_compose_contents(
   let mut errored = Vec::new();
 
   for file in stack.all_file_dependencies() {
+    if let Some(managed) = stack.config.managed_files.iter().find(|m| m.path == file.path) {
+      successful.push(StackRemoteFileContents { path: file.path, contents: managed.contents.clone(), services: file.services, requires: file.requires });
+      continue;
+    }
     let file_path = run_directory.join(&file.path);
     if !file_path.exists()
       && let Some(missing_files) = &mut missing_files

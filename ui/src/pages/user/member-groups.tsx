@@ -8,7 +8,7 @@ import { notifications } from "@mantine/notifications";
 
 export default function UserMemberGroups({ userId }: { userId: string }) {
   const allGroups = useRead("ListUserGroups", {}).data;
-  const groups = allGroups?.filter((group) => group.users?.includes(userId));
+  const groups = allGroups?.filter((group) => group.everyone || group.users?.includes(userId));
   const nav = useNavigate();
   const inv = useInvalidate();
   const { mutate: remove, isPending: removePending } = useWrite(
@@ -54,7 +54,7 @@ export default function UserMemberGroups({ userId }: { userId: string }) {
               <Text className="hover-underline" style={{ textWrap: "nowrap" }}>
                 {group.name}
               </Text>
-              <ConfirmIcon
+              {group.everyone ? <Text size="sm">Everyone</Text> : <ConfirmIcon
                 variant="filled"
                 color="red"
                 onClick={() =>
@@ -63,11 +63,11 @@ export default function UserMemberGroups({ userId }: { userId: string }) {
                 loading={removePending}
               >
                 <ICONS.Remove size="1rem" />
-              </ConfirmIcon>
+              </ConfirmIcon>}
             </Group>
           ))}
         </Group>
-      ) : null}
+      ) : <Text>No groups assigned.</Text>}
     </Section>
   );
 }

@@ -1,3 +1,4 @@
+import { useAccess } from "@/components/permissions/access-api";
 import { ReactNode, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useRead, useWrite } from "@/lib/hooks";
@@ -5,7 +6,7 @@ import { UsableResource } from ".";
 import { notifications } from "@mantine/notifications";
 import { usableResourcePath } from "@/lib/utils";
 import { CreateModal } from "mogh_ui";
-import { Divider, Stack, Text, TextInput } from "@mantine/core";
+import { Divider, Stack, Text, TextInput, Select } from "@mantine/core";
 import ResourceSelector from "./selector";
 import { Types } from "komodo_client";
 import { Copy } from "lucide-react";
@@ -30,6 +31,10 @@ export default function NewResource<Config>({
   showTemplateSelector: _showTemplateSelector = true,
 }: NewResourceProps<Config>) {
   const nav = useNavigate();
+  const access = useAccess().data;
+  const groups = access?.groups.filter(g => g.create?.includes(type) && (typeof g.owned === "string" ? g.owned !== "None" : !!g.owned && g.owned.level !== "None")) ?? [];
+  const [ownerGroup, setOwnerGroup] = useState<string | null>(null);
+  const selectedGroup = ownerGroup ?? (groups.length === 1 ? groups[0]._id?.$oid : null);
   const showTemplateSelector =
     (useRead(`List${type}s`, {
       query: { templates: Types.TemplatesQueryBehavior.Only },
@@ -45,17 +50,18 @@ export default function NewResource<Config>({
   const [name, setName] = useState(_name);
 
   const placeholderType =
-    type === "ResourceSync" ? "resource-sync" : type.toLowerCase();
+    type === "Stack" ? "deployment" : type === "ResourceSync" ? "resource-sync" : type.toLowerCase();
 
   const onConfirm = async () => {
+    if (access?.active && !selectedGroup) { notifications.show({message:"Select an owner group with creation permission", color:"red"}); return false; }
     if (!name.trim()) {
       notifications.show({ message: "Name cannot be empty", color: "red" });
       return false;
     }
     try {
       const result = templateId
-        ? await copy({ name: name.trim(), id: templateId })
-        : await create({ name: name.trim(), config: config?.() ?? {} });
+        ? await copy({ name: name.trim(), id: templateId, ...{ owner_group_id: selectedGroup } })
+        : await create({ name: name.trim(), config: config?.() ?? {}, ...{ owner_group_id: selectedGroup } });
       const resourceId = result._id?.$oid;
       if (resourceId) {
         nav(`/${usableResourcePath(type)}/${resourceId}`);
@@ -66,6 +72,8 @@ export default function NewResource<Config>({
       return false;
     }
   };
+
+  if (!access || (access.active && groups.length === 0)) return null;
 
   return (
     <CreateModal
@@ -93,6 +101,7 @@ export default function NewResource<Config>({
             error={!name.trim() && "Enter name"}
           />
 
+          {access?.active && <Select label="Owner Group" placeholder="Select a group" data={groups.map(g => ({value:g._id!.$oid,label:g.name}))} value={selectedGroup} onChange={setOwnerGroup} />}
           {!templateId && extraInputs}
 
           {(!!copyId || (_showTemplateSelector && showTemplateSelector)) && (

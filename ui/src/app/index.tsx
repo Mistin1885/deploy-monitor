@@ -6,6 +6,7 @@ import Topbar from "@/app/topbar";
 import Sidebar from "@/app/sidebar";
 import { LoadingScreen } from "mogh_ui";
 import UpdateDetails from "@/components/updates/details";
+import AssistantPanel from "@/components/assistant";
 import AlertDetails from "@/components/alerts/details";
 
 export const TOPBAR_HEIGHT = 62;
@@ -43,6 +44,7 @@ const App = () => {
           <AlertDetails />
         </Suspense>
       </AppShell.Main>
+      <AssistantPanel />
     </AppShell>
   );
 };

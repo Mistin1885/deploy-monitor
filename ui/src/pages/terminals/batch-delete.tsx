@@ -1,3 +1,4 @@
+import { usePageAccess } from "@/components/permissions/access-api";
 import { useTags, useWrite } from "@/lib/hooks";
 import { ICONS } from "@/lib/icons";
 import { ConfirmButton } from "mogh_ui";
@@ -17,6 +18,8 @@ export default function BatchDeleteAllTerminals({
     },
   });
   const { tags } = useTags();
+  const pageAccess = usePageAccess("Terminals");
+  if (!pageAccess.canWrite) return null;
   return (
     <ConfirmButton
       icon={<ICONS.Delete size="1rem" />}

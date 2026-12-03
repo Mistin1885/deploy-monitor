@@ -44,7 +44,7 @@ export default function SpecificPermissionsSection({
           (resourceType === null
             ? true
             : permission.resource_target.type === resourceType) &&
-          (showAll ? true : permission.level !== Types.PermissionLevel.None),
+          (showAll || permission.level !== Types.PermissionLevel.None || !!permission.specific?.length),
       ) ?? [];
     return (
       <DataTable
@@ -64,7 +64,7 @@ export default function SpecificPermissionsSection({
               return (
                 <Group gap="sm">
                   <RC.Icon />
-                  <Text>{row.original.resource_target.type}</Text>
+                  <Text>{row.original.resource_target.type === "Stack" ? "Deployment" : row.original.resource_target.type}</Text>
                 </Group>
               );
             },
@@ -138,7 +138,7 @@ export default function SpecificPermissionsSection({
 
   return (
     <Section
-      title="Per Resource Permissions"
+      title={userTarget.type === "UserGroup" ? "Shared resource grants" : "Per Resource Permissions"}
       titleFz="h3"
       actions={
         <Group>

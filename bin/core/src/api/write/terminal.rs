@@ -52,6 +52,8 @@ impl Resolve<WriteArgs> for CreateTerminal {
     self,
     WriteArgs { user }: &WriteArgs,
   ) -> mogh_error::Result<Terminal> {
+    crate::access::require_page(user,"Terminals",PermissionLevel::Execute).await?;
+    if !matches!(self.recreate, komodo_client::entities::terminal::TerminalRecreateMode::Never) { crate::access::require_page(user,"Terminals",PermissionLevel::Write).await?; }
     match self.target.clone() {
       TerminalTarget::Server { server } => {
         let server = server
@@ -174,6 +176,7 @@ impl Resolve<WriteArgs> for DeleteTerminal {
     mut self,
     WriteArgs { user }: &WriteArgs,
   ) -> mogh_error::Result<NoData> {
+    crate::access::require_page(user,"Terminals",PermissionLevel::Write).await?;
     let server = match &mut self.target {
       TerminalTarget::Server { server } => {
         let server = server
@@ -252,6 +255,7 @@ impl Resolve<WriteArgs> for DeleteAllTerminals {
     self,
     WriteArgs { user }: &WriteArgs,
   ) -> mogh_error::Result<NoData> {
+    crate::access::require_page(user,"Terminals",PermissionLevel::Write).await?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -285,6 +289,7 @@ impl Resolve<WriteArgs> for BatchDeleteAllTerminals {
     self,
     WriteArgs { user }: &WriteArgs,
   ) -> Result<Self::Response, Self::Error> {
+    crate::access::require_page(user,"Terminals",PermissionLevel::Write).await?;
     let all_tags = if self.query.tags.is_empty() {
       vec![]
     } else {

@@ -1,5 +1,6 @@
+import { usePageAccess } from "@/components/permissions/access-api";
 import { atom, useAtom } from "jotai";
-import { ReactNode, useMemo } from "react";
+import { ReactNode } from "react";
 import { useServer } from "..";
 import { Types } from "komodo_client";
 import { useLocalStorage } from "@mantine/hooks";
@@ -31,6 +32,7 @@ export default function ServerDockerResources({
   id: string;
   titleOther: ReactNode;
 }) {
+  const pageAccess = usePageAccess("Containers");
   const coreVersion = useRead("GetVersion", {}).data?.version;
   const info = useServer(id)?.info;
   const state = info?.state ?? Types.ServerState.NotOk;
@@ -52,8 +54,7 @@ export default function ServerDockerResources({
     );
   }
 
-  const tabsNoContent = useMemo<TabNoContent[]>(
-    () => [
+  const tabsNoContent: TabNoContent[] = [
       {
         value: "Containers",
         icon: ICONS.Container,
@@ -70,20 +71,19 @@ export default function ServerDockerResources({
         value: "Images",
         icon: ICONS.Image,
       },
-    ],
-    [],
-  );
+    ].filter(tab => tab.value !== "Containers" || pageAccess.canRead);
+  const visibleView = view === "Containers" && !pageAccess.canRead ? "Networks" : view;
 
   const Selector = (
     <MobileFriendlyTabsSelector
       tabs={tabsNoContent}
-      value={view}
+      value={visibleView}
       onValueChange={setView as any}
     />
   );
 
   let View = Selector;
-  switch (view) {
+  switch (visibleView) {
     case "Containers":
       View = <ServerContainers id={id} titleOther={Selector} />;
       break;
@@ -105,7 +105,7 @@ export default function ServerDockerResources({
           state,
           !!coreVersion && !!info?.version && coreVersion !== info.version,
         )}
-        value={view}
+        value={visibleView}
       >
         {View}
       </Tabs>

@@ -1,4 +1,5 @@
-import { useUser } from "@/lib/hooks";
+import { useAccess } from "@/components/permissions/access-api";
+import { useRead, useUser } from "@/lib/hooks";
 import { ICONS } from "@/lib/icons";
 import { ConfirmButton } from "mogh_ui";
 import { ConfirmModal } from "mogh_ui";
@@ -12,6 +13,7 @@ import { useNavigate } from "react-router-dom";
 export interface UserTableProps extends BoxProps {
   users: Types.User[];
   onUserRemove?: (user_id: string) => void;
+  userRemoveDisabled?: (user_id: string) => boolean;
   onUserDelete?: (user_id: string) => Promise<unknown>;
   userDeleteDisabled?: (user_id: string) => boolean;
   noBorder?: boolean;
@@ -20,12 +22,15 @@ export interface UserTableProps extends BoxProps {
 export default function UserTable({
   users,
   onUserRemove,
+  userRemoveDisabled,
   onUserDelete,
   userDeleteDisabled,
   noBorder,
   ...boxProps
 }: UserTableProps) {
   const user = useUser().data;
+  const groupAccess = useAccess().data?.active;
+  const groups = useRead("ListUserGroups", {}).data ?? [];
   const nav = useNavigate();
   const columns: ColumnDef<
     DataTableFeatures,
@@ -39,9 +44,9 @@ export default function UserTable({
       cell: ({ row }) => <Badge>{row.original.config.type}</Badge>,
     },
     {
-      header: "Level",
+      header: groupAccess ? "Platform access" : "Level",
       accessorFn: (user) =>
-        user.admin ? (user.super_admin ? "Super Admin" : "Admin") : "User",
+        user.admin ? (groupAccess ? "Admin" : user.super_admin ? "Super Admin" : "Admin") : "User",
     },
     {
       header: "Enabled",
@@ -56,11 +61,14 @@ export default function UserTable({
     },
   ];
 
+  if (groupAccess) columns.splice(2,0,{header:"Groups",cell:({row})=>groups.filter(g=>g.everyone||g.users?.includes(row.original._id?.$oid??"" )).map(g=>g.name).join(", ")||"No groups"});
+
   if (onUserRemove) {
     columns.push({
       header: "Remove",
       cell: ({ row }) => (
         <ConfirmButton
+          disabled={userRemoveDisabled?.(row.original._id?.$oid ?? "") ?? false}
           variant="filled"
           color="red"
           icon={<ICONS.Remove size="1rem" />}

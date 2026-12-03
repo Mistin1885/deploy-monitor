@@ -1,3 +1,4 @@
+import { usePageAccess } from "@/components/permissions/access-api";
 import {
   useExecute,
   useInvalidate,
@@ -33,7 +34,8 @@ export const Prune = ({
   ).data;
   const { canExecute } = usePermissions({ type: "Server", id: serverId });
 
-  if (!server) return;
+  const pageAccess = usePageAccess("Containers");
+  if (!server || ((type === "Containers" || type === "System") && !pageAccess.canWrite)) return null;
 
   const pruningKey =
     type === "Containers"

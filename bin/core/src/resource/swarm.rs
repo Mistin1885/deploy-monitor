@@ -51,6 +51,7 @@ impl super::KomodoResource for Swarm {
       .map(|status| (status.state, status.err.clone()))
       .unwrap_or_default();
     SwarmListItem {
+      owner_group_id: swarm.owner_group_id.clone(),
       name: swarm.name,
       id: swarm.id,
       template: swarm.template,

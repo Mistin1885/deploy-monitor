@@ -9,3 +9,5 @@ servicemonitor/*.log
 servicemonitor/.cicd
 servicemonitor/cicd.example.sh
 servicemonitor/cicd.local.sh
+
+**/__pycache__

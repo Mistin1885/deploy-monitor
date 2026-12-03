@@ -80,6 +80,7 @@ impl super::KomodoResource for ResourceSync {
       };
 
     ResourceSyncListItem {
+      owner_group_id: resource_sync.owner_group_id.clone(),
       name: resource_sync.name,
       id: resource_sync.id,
       template: resource_sync.template,

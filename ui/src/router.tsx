@@ -1,3 +1,4 @@
+import PageAccess from "@/components/permissions/page-access";
 import { lazy } from "react";
 import {
   BrowserRouter,
@@ -59,9 +60,9 @@ export const Router = () => {
         <Route path="login" element={<Login />} />
         <Route element={<RequireAuth />}>
           <Route path="/" element={<App />}>
-            <Route path="" element={<Dashboard />} />
-            <Route path="containers" element={<Containers />} />
-            <Route path="terminals" element={<Terminals />} />
+            <Route path="" element={<PageAccess page="Dashboard"><Dashboard /></PageAccess>} />
+            <Route path="containers" element={<PageAccess page="Containers"><Containers /></PageAccess>} />
+            <Route path="terminals" element={<PageAccess page="Terminals"><Terminals /></PageAccess>} />
             <Route path="stats" element={<Navigate to="/" replace />} />
             {["builds", "repos", "resource-syncs", "swarms", "builders"].map(path => <Route key={path} path={`${path}/*`} element={<Navigate to="/deployments" replace />} />)}
             <Route path="schedules" element={<Schedules />} />
@@ -85,7 +86,7 @@ export const Router = () => {
               <Route path=":id/service/:service" element={<StackService />} />
 
               {/* Docker Resource */}
-              <Route path=":id/container/:container" element={<Container />} />
+              <Route path=":id/container/:container" element={<PageAccess page="Containers"><Container /></PageAccess>} />
               <Route path=":id/network/:network" element={<Network />} />
               <Route path=":id/image/:image" element={<Image />} />
               <Route path=":id/volume/:volume" element={<Volume />} />
@@ -108,14 +109,14 @@ export const Router = () => {
               />
 
               {/* Terminal Pages */}
-              <Route path=":id/terminal/:terminal" element={<Terminal />} />
+              <Route path=":id/terminal/:terminal" element={<PageAccess page="Terminals" execute><Terminal /></PageAccess>} />
               <Route
                 path=":id/service/:service/terminal/:terminal"
-                element={<Terminal />}
+                element={<PageAccess page="Terminals" execute><Terminal /></PageAccess>}
               />
               <Route
                 path=":id/container/:container/terminal/:terminal"
-                element={<Terminal />}
+                element={<PageAccess page="Terminals" execute><Terminal /></PageAccess>}
               />
             </Route>
           </Route>

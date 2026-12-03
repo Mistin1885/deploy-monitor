@@ -197,6 +197,8 @@ impl Resolve<WriteArgs> for DeleteUser {
     self,
     WriteArgs { user: admin }: &WriteArgs,
   ) -> mogh_error::Result<DeleteUserResponse> {
+    let _access_guard = crate::access::MUTATION.lock().await;
+    crate::access::protect_user(&self.user).await?;
     if !admin.admin {
       return Err(
         anyhow!("This method is admin-only.")
@@ -227,7 +229,7 @@ impl Resolve<WriteArgs> for DeleteUser {
       );
     };
 
-    if user.super_admin {
+    if user.super_admin && !crate::access::active() {
       return Err(
         anyhow!("Cannot delete a super admin user.").into(),
       );

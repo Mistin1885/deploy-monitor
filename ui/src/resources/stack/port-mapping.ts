@@ -68,3 +68,21 @@ export function portUrl(host: string, published: number, target: number): string
   const normalized = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
   try { const url = new URL(`${target === 443 ? 'https' : 'http'}://${normalized}:${published}`); return url.href; } catch { return; }
 }
+
+// Use live bindings, never an override which has only been saved for the next deploy.
+export function livePortLinks(services: { service: string; container?: {
+  state: string; ports?: { PublicPort?: number; PrivatePort?: number; Type?: string; IP?: string }[];
+} }[], host: string) {
+  return services.flatMap(service => {
+    if (service.container?.state !== 'running') return [];
+    const seen = new Set<string>();
+    return (service.container.ports ?? []).flatMap(port => {
+      if (port.Type !== 'tcp' || !number(port.PublicPort) || !number(port.PrivatePort)) return [];
+      const url = portUrl(host, port.PublicPort!, port.PrivatePort!);
+      if (!url || seen.has(url)) return [];
+      seen.add(url);
+      return [{ service: service.service, port: port.PublicPort!, url,
+        localOnly: port.IP === '127.0.0.1' || port.IP === '::1' }];
+    });
+  });
+}

@@ -159,6 +159,10 @@ impl Default for &PermissionLevel {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub enum SpecificPermission {
+  /// Delete the resource (independent of configuration editing).
+  Delete,
+  /// Manage group grants and ownership of the resource.
+  ManageAccess,
   /// On **Server**
   ///   - Access the terminal apis
   /// On **Stack / Deployment**

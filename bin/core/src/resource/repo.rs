@@ -71,6 +71,7 @@ impl super::KomodoResource for Repo {
       .map(|server| server.name.clone())
       .unwrap_or_default();
     RepoListItem {
+      owner_group_id: repo.owner_group_id.clone(),
       name: repo.name,
       id: repo.id,
       template: repo.template,

@@ -1,3 +1,4 @@
+import { usePageAccess } from "@/components/permissions/access-api";
 import { fmtUpperCamelcase } from "mogh_ui";
 import { useExecute, useSelectedResources, useWrite } from "@/lib/hooks";
 import { usableResourceExecuteKey } from "@/lib/utils";
@@ -33,6 +34,12 @@ export default function BatchExecutions<T extends Request>({
   type,
   executions,
 }: BatchExecutionsProps<T>) {
+  const pageAccess = usePageAccess("Containers");
+  executions = executions.filter(([operation]) => {
+    if (["BatchPruneContainers", "BatchPruneSystem"].includes(operation)) return pageAccess.canWrite;
+    if (/^Batch(Start|Restart|Stop|Pause|Unpause)AllContainers$/.test(operation)) return pageAccess.canExecute;
+    return true;
+  });
   const [execution, setExecution] = useState<T>();
   const [selected] = useSelectedResources(type);
 

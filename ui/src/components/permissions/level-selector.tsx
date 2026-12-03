@@ -21,7 +21,7 @@ export default function PermissionLevelSelector({
       onChange={(value) => value && onChange?.(value as Types.PermissionLevel)}
       data={Object.keys(Types.PermissionLevel).map((level) => ({
         value: level,
-        label: fmtSnakeCaseToUpperSpaceCase(level),
+        label: ({ None: "No role", Read: "Viewer", Execute: "Operator", Write: "Maintainer" } as Record<string,string>)[level] ?? fmtSnakeCaseToUpperSpaceCase(level),
       }))}
       w={200}
       {...selectProps}

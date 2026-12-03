@@ -749,13 +749,33 @@ impl Resolve<crate::api::Args> for ComposeUp {
 
     let mut release_snapshot = None;
     if stack.config.run_build && services.is_empty() {
-      let hash = if !stack.config.repo.is_empty() || repo.is_some() {
+      match crate::stack::releases::ensure_image_only(&resolved_config).await {
+        Ok(pulled) if !pulled.is_empty() => {
+          let mut log = Log::simple("Prepare release images", format!("Downloaded {} missing image-only service image(s) before retaining the release.", pulled.len()));
+          log.sanitize(&replacers);
+          res.logs.push(log);
+        }
+        Ok(_) => {}
+        Err(error) => {
+          let mut log = Log::error("Prepare release images", format!("{error:#}"));
+          log.sanitize(&replacers); res.logs.push(log); return Ok(res);
+        }
+      }
+      let hash = if !stack.config.managed_files.is_empty() {
+        res.commit_hash.clone().or_else(|| (!stack.config.commit.is_empty()).then(|| stack.config.commit.clone()))
+      } else if !stack.config.repo.is_empty() || repo.is_some() {
         let output = tokio::process::Command::new("git").args(["rev-parse", "HEAD"]).current_dir(&run_directory).output().await?;
         output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
       } else { None };
-      let (release, history, snapshot) = crate::stack::releases::capture(
+      let (release, history, snapshot) = match crate::stack::releases::capture(
         &stack, &resolved_config, build_version.as_deref(), hash,
-      ).await?;
+      ).await {
+        Ok(result) => result,
+        Err(error) => {
+          let mut log = Log::error("Retain deployment images", format!("{error:#}"));
+          log.sanitize(&replacers); res.logs.push(log); return Ok(res);
+        }
+      };
       res.commit_hash = release.commit_hash.clone();
       res.release_history = Some(history);
       res.deployed_release = Some(release.version);

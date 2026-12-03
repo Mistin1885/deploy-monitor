@@ -614,7 +614,9 @@ pub async fn create<T: KomodoResource>(
   info: Option<T::Info>,
   user: &User,
 ) -> mogh_error::Result<Resource<T::Config, T::Info>> {
-  if !T::user_can_create(user) {
+  if crate::access::active() && !user.admin && matches!(T::resource_type(), ResourceTargetVariant::Action | ResourceTargetVariant::ResourceSync) { return Err(anyhow!("Platform automation requires an administration group").into()); }
+  let owner_group_id = crate::access::creation_group::<T>(user).await?;
+  if !crate::access::active() && !T::user_can_create(user) {
     return Err(
       anyhow!(
         "User does not have permissions to create {}.",
@@ -663,6 +665,8 @@ pub async fn create<T: KomodoResource>(
   let resource = Resource::<T::Config, T::Info> {
     id: Default::default(),
     name,
+    owner_group_id,
+    created_by: user.id.clone(),
     description: Default::default(),
     template: Default::default(),
     tags: Default::default(),
@@ -690,13 +694,13 @@ pub async fn create<T: KomodoResource>(
   let resource = get::<T>(&resource_id).await?;
   let target = resource_target::<T>(resource_id);
 
-  create_permission(
+  if !crate::access::active() { create_permission(
     user,
     target.clone(),
     PermissionLevel::Write,
     T::creator_specific_permissions(),
   )
-  .await;
+  .await; }
 
   let mut update = make_update(target, T::create_operation(), user);
   update.start_ts = start_ts;
@@ -995,10 +999,12 @@ pub async fn delete<T: KomodoResource>(
   id_or_name: &str,
   user: &User,
 ) -> anyhow::Result<Resource<T::Config, T::Info>> {
+  let mut required: komodo_client::entities::permission::PermissionLevelAndSpecifics = PermissionLevel::Write.into();
+  if crate::access::active() { required.specific.insert(komodo_client::entities::permission::SpecificPermission::Delete); }
   let resource = get_check_permissions::<T>(
     id_or_name,
     user,
-    PermissionLevel::Write.into(),
+    required,
   )
   .await?;
 

@@ -1,3 +1,5 @@
+import { EffectiveAccess } from "@/components/permissions/group-access";
+import { useAccess } from "@/components/permissions/access-api";
 import { useInvalidate, useRead, useUser, useWrite } from "@/lib/hooks";
 import {
   ConfirmButton,
@@ -18,6 +20,7 @@ import BasePermissionsSection from "@/components/permissions/base-section";
 import UserHeader from "@/components/user/header";
 
 export default function User() {
+  const groupAccess = useAccess().data?.active;
   const adminUser = useUser().data;
   const inv = useInvalidate();
   const userId = useParams().id as string;
@@ -65,7 +68,7 @@ export default function User() {
         <UserHeader user={user} />
         <Stack mt="lg" gap="xl">
           {user?._id?.$oid !== adminUser?._id?.$oid &&
-            (!user?.admin || (!user.super_admin && adminUser?.super_admin)) && (
+            (groupAccess || !user?.admin || (!user.super_admin && adminUser?.super_admin)) && (
               <Section title="User Permissions" titleFz="h3" withBorder>
                 <Group>
                   <ConfirmButton
@@ -84,6 +87,7 @@ export default function User() {
                   >
                     {user?.enabled ? "Disable User" : "Enable User"}
                   </ConfirmButton>
+                  {!groupAccess && <>
                   <ConfirmButton
                     icon={
                       user?.admin ? (
@@ -124,17 +128,19 @@ export default function User() {
                         );
                       },
                     )}
+                  </>}
                 </Group>
               </Section>
             )}
 
-          {user?.enabled && !user.admin && <UserMemberGroups userId={userId} />}
+          {user?.enabled && <UserMemberGroups userId={userId} />}
 
+          {user && <EffectiveAccess userId={userId} />}
           {user?.config.type === "Service" && (
             <ApiKeysSection userId={userId} mt="md" />
           )}
 
-          {user?.enabled && !user.admin && (
+          {user?.enabled && !user.admin && !groupAccess && (
             <>
               <BasePermissionsSection
                 userTarget={{ type: "User", id: userId }}

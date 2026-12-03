@@ -95,6 +95,7 @@ impl super::KomodoResource for Server {
       None => (None, None, None, true, true),
     };
     ServerListItem {
+      owner_group_id: server.owner_group_id.clone(),
       name: server.name,
       id: server.id,
       template: server.template,

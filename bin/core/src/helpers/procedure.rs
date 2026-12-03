@@ -16,7 +16,7 @@ use komodo_client::{
     resource::ResourceQuery,
     stack::Stack,
     update::Update,
-    user::procedure_user,
+    user::{procedure_user, User},
   },
 };
 use mogh_resolver::Resolve;
@@ -41,6 +41,7 @@ use super::{
 
 pub async fn execute_procedure(
   procedure: &Procedure,
+  actor: &User,
   update: &Mutex<Update>,
   cancel: CancellationToken,
 ) -> anyhow::Result<()> {
@@ -80,6 +81,7 @@ pub async fn execute_procedure(
       &procedure.id,
       &procedure.name,
       update,
+      actor,
     )
     .await
     .with_context(|| {
@@ -111,6 +113,7 @@ async fn execute_procedure_stage(
   parent_id: &str,
   parent_name: &str,
   update: &Mutex<Update>,
+  actor: &User,
 ) -> anyhow::Result<()> {
   let mut executions = Vec::with_capacity(_executions.capacity());
   // Expands the batch executions into their matching
@@ -125,6 +128,7 @@ async fn execute_procedure_stage(
                 &exec.pattern,
                 &exec.tags,
                 &mut executions,
+                actor,
               )
               .await?;
             }
@@ -160,7 +164,7 @@ async fn execute_procedure_stage(
       colored("ERROR", Color::Red)
     );
     let res =
-      execute_execution(execution.clone(), parent_id, parent_name)
+      execute_execution(execution.clone(), parent_id, parent_name, actor)
         .await
         .context(fail_log);
     add_line_to_update(
@@ -191,8 +195,9 @@ async fn execute_execution(
   // used to prevent recursive procedure
   parent_id: &str,
   parent_name: &str,
+  actor: &User,
 ) -> anyhow::Result<()> {
-  let user = procedure_user().to_owned();
+  let user = if crate::access::active() { crate::access::project_user(actor.clone()).await? } else { procedure_user().to_owned() };
   let task_id = Uuid::new_v4();
   // Standard pattern: init update, resolve with ExecuteArgs, handle result.
   macro_rules! resolve_execute {
@@ -504,6 +509,7 @@ async fn extend_batch_execution<E: ExtendBatch>(
   pattern: &str,
   tags: &[String],
   executions: &mut Vec<Execution>,
+  actor: &User,
 ) -> anyhow::Result<()> {
   let all_tags = if tags.is_empty() {
     Vec::new()
@@ -518,8 +524,8 @@ async fn extend_batch_execution<E: ExtendBatch>(
     },
     None,
     None,
-    procedure_user(),
-    PermissionLevel::Read.into(),
+    if crate::access::active() { actor } else { procedure_user() },
+    PermissionLevel::Execute.into(),
     &all_tags,
   )
   .await?
