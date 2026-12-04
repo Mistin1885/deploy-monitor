@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import PurePosixPath
 import providers
 from deployment import FALLBACK_PROMPT, Github, redact, repo_name, safe_path, validate_files
+import script_apps
 from store import DEFAULTS, BudgetError, fingerprint, month, uid
 from diagnostics import failed_logs, failure_kind, needs_deploy, service_evidence, port_report, overlaps
 
@@ -19,6 +20,7 @@ You may read authorized resources, diagnose errors, prepare deployment files and
 A proposed action is not an executed action. Never claim deployment success without a completed platform job and actual service evidence.
 Use existing dependencies/manifests and production start commands. Do not invent files, ports, credentials, health endpoints, database schemas or successful checks.
 Do not edit application source, package manifests, locks, database migrations or business logic. Produce a specific developer-AI handoff for these changes.
+For Python functions or Python/Bash command-line tools, offer Script Web App. Inspect source and call analyze_script; do not infer file inputs from a str annotation or guess Bash arguments. Use prepare_script_app for an existing deployment, or create_deployment with deployment_type=script_web and script_config for a new one. The deterministic generator owns the Gradio wrapper; never write its code yourself. Explain inputs, downloads, dependencies and assumptions. For interactive input, desktop automation or unsupported signatures, provide developer_handoff with the exact required changes. Manual Script setup works without AI. No Publish step exists: save settings, then review Deploy separately.
 First inspect_repository before preparing files or creating a deployment. Use read_repository_file when needed; avoid rereading unchanged files.
 Keep generated files small and specific. Only Dockerfile, Compose, .dockerignore and .env.example are editable.
 Use named volumes for persistent data. Preserve external databases/Supabase. Do not add privileged or host access, destructive commands, hooks or database reset steps.
@@ -50,7 +52,9 @@ TOOLS=[
  tool('inspect_repository','Inspect a fixed GitHub commit. For an existing deployment pass stack. Otherwise pass repo, branch and optional admin Git account.',{'stack':S,'repo':S,'branch':S,'account':S}),
  tool('read_repository_file','Read one text file from the inspected source commit.',{'inspection':S,'path':S},['inspection','path']),
  tool('prepare_files','Save a deployment-only draft for human review. No live settings or repository changes occur.',{'stack':S,'inspection':S,'compose_path':S,'files':FILES,'summary':S},['stack','inspection','compose_path','files','summary']),
- tool('create_deployment','Propose a new Stack configured for an inspected GitHub source, never start it. Files are platform-managed unless empty.',{'inspection':S,'name':S,'server_id':S,'owner_group_id':S,'run_directory':S,'compose_path':S,'files':FILES},['inspection','name','server_id','compose_path','files']),
+ tool('create_deployment','Propose a new Deployment, never start it. For script_web use script_config and an empty files list; the platform generates the Gradio wrapper.',{'inspection':S,'name':S,'server_id':S,'owner_group_id':S,'run_directory':S,'compose_path':S,'files':FILES,'deployment_type':{'type':'string','enum':['application','script_web']},'script_config':script_apps.SCRIPT_SCHEMA},['inspection','name','server_id','files']),
+ tool('analyze_script','Statically inspect a Python/Bash file at the inspected commit. Does not run or import source.',{'inspection':S,'path':S},['inspection','path']),
+ tool('prepare_script_app','Generate a reviewed Gradio wrapper for an existing root-directory Git Deployment. Does not edit original source or deploy.',{'inspection':S,'stack':S,'script_config':script_apps.SCRIPT_SCHEMA},['inspection','stack','script_config']),
  tool('propose_operation','Prepare start, stop or redeploy; the user confirms in the platform.',{'stack':S,'operation':{'type':'string','enum':['start','stop','redeploy']},'revision':{'type':'string','enum':['current','latest']}},['stack','operation']),
  tool('developer_handoff','Save a concrete prompt for the user’s development AI, with evidence, constraints and acceptance criteria.',{'prompt':S},['prompt']),
 ]
@@ -81,6 +85,7 @@ def resource_id(value):
 def merge_file_settings(config,draft,mode):
     # Replace the primary Compose path, retain overlays and unrelated dependencies.
     paths=list(dict.fromkeys([draft['compose_path'],*config.get('file_paths',[])[1:]]))
+    if draft['compose_path']==script_apps.COMPOSE: paths=[script_apps.COMPOSE]
     dependencies={f['path']:f for f in config.get('config_files',[])}
     for f in draft['files']:
         if f['path'] not in paths: dependencies.setdefault(f['path'],{'path':f['path']})
@@ -148,6 +153,9 @@ class Assistant:
 
     def handle(self,core,method,path,body):
         user=core.user
+        # Deterministic manual setup is independent of model availability, budget and AI policy.
+        if path.startswith('scripts/') and method=='POST':
+            return self.script_request(core,path.removeprefix('scripts/'),body)
         if path=='status' and method=='GET':
             cfg=self.store.config()
             return dict(usage=self.store.usage(user),enabled=cfg['enabled'],provider=cfg['provider'],model=cfg['model'],fallback_prompt=FALLBACK_PROMPT)
@@ -211,6 +219,64 @@ class Assistant:
             self.pool.submit(self.execute_action,core,action,task)
             return task
         raise ValueError('Unknown assistant endpoint')
+
+    def script_source(self, core, inspection, config):
+        if inspection.get('script_blockers'): raise ValueError(' '.join(inspection['script_blockers']))
+        gh,context=self.github(core,inspection.get('stack',''),inspection['repo'],inspection.get('account',''))
+        current=context.get('config') or {}
+        if current and (repo_name(current['repo'])!=inspection['repo'] or (current.get('branch') or 'main')!=inspection['branch']):
+            raise ValueError('The deployment source changed. Scan it again before preparing files.')
+        if current.get('run_directory') not in (None,'','.'):
+            raise ValueError('Script setup uses repository-root paths. Use a dedicated Deployment with run directory set to .')
+        c=script_apps.validate(config)
+        if c['entry'] not in inspection['paths']: raise ValueError('The selected script is not in the inspected repository.')
+        evidence=script_apps.analyze(c['entry'],gh.file(c['entry'],inspection['commit']))
+        if evidence['blockers']: raise ValueError(' '.join(evidence['blockers'])+' '+script_apps.AUTHOR_HELP)
+        if c['mode']=='function':
+            function=next((f for f in evidence['functions'] if f['name']==c['function']),None)
+            if not function or not function['supported']: raise ValueError('Choose a supported, undecorated Python function with simple parameters. '+script_apps.AUTHOR_HELP)
+            supplied={f['name'] for f in c['inputs']}
+            expected={f['name'] for f in function['inputs']}
+            required={f['name'] for f in function['inputs'] if f['required']}
+            if supplied-expected or required-supplied: raise ValueError('The input fields must match the selected function parameters.')
+        if c['requirements'] and c['requirements'] not in inspection['paths']: raise ValueError('The requirements file is not in the inspected repository.')
+        c['source_ignore']=gh.file('.dockerignore',inspection['commit']) if '.dockerignore' in inspection['paths'] else ''
+        result=script_apps.generate(c,inspection['commit'])
+        validate_files(result['files'])
+        return result | {'warnings':evidence['warnings']}
+
+    def script_request(self,core,operation,body):
+        if operation=='command': return script_apps.parse_command(body.get('command',''))
+        if operation=='validate': return script_apps.validate(body.get('config'))
+        if operation=='inspect':
+            gh,context=self.github(core,body.get('stack',''),body.get('repo',''),body.get('account',''))
+            config=context.get('config') or {}
+            branch=body.get('branch') or config.get('branch') or 'main'
+            # Existing deployments inspect their pinned revision until the user chooses a new source.
+            result=gh.inspect(config.get('commit') or branch)
+            item=dict(id=uid(),repo=gh.repo,branch=branch,commit=result['commit'],stack=body.get('stack',''),
+                      account=context['account'],paths=result['paths'],script_blockers=result.get('script_blockers',[]),created=time.time(),owner=core.user['id'])
+            self.store.put('script_inspection',item['id'],item,core.user['id'])
+            scripts=[p for p in item['paths'] if p.endswith(('.py','.sh')) and not p.startswith(script_apps.ROOT+'/')][:200]
+            requirements=[p for p in item['paths'] if p.endswith('.txt') and 'requirement' in p.lower()][:30]
+            saved=next((f['contents'] for f in config.get('managed_files',[]) if f['path']==script_apps.SETUP),None)
+            if not saved and script_apps.SETUP in item['paths']:
+                saved=gh.file(script_apps.SETUP,item['commit'])
+            try: saved=script_apps.validate(json.loads(saved)) if saved else None
+            except (ValueError,TypeError,KeyError): saved=None
+            return dict(inspection=item['id'],repo=item['repo'],branch=branch,commit=item['commit'],scripts=scripts,
+                        requirements=requirements,setup=saved,truncated=result['truncated'],blockers=item['script_blockers'],author_help=script_apps.AUTHOR_HELP)
+        item=self.owned('script_inspection',body.get('inspection',''),core.user)
+        if time.time()-item['created']>3600: raise ValueError('This source inspection expired. Scan the repository again.')
+        if operation=='analyze':
+            entry=script_apps.path(body.get('entry'))
+            if entry not in item['paths']: raise ValueError('Choose a script from the inspected repository.')
+            gh,_=self.github(core,item['stack'],item['repo'],item['account'])
+            return script_apps.analyze(entry,gh.file(entry,item['commit']))
+        if operation=='prepare':
+            result=self.script_source(core,item,body.get('config'))
+            return result | {'commit':item['commit'],'repo':item['repo'],'branch':item['branch']}
+        raise ValueError('Unknown script setup operation.')
 
     def test(self,core,body):
         cfg=self.config_input(body)
@@ -361,6 +427,9 @@ class Assistant:
             stack=core.api('read','GetStack',{'stack':a['stack']})
             config={k:stack['config'].get(k) for k in ('repo','branch','commit','server_id','run_directory','file_paths','run_build','auto_pull','port_overrides')}
             services=core.api('read','ListStackServices',{'stack':a['stack']})
+            setup=next((f for f in stack['config'].get('managed_files',[]) if f['path']==script_apps.SETUP),None)
+            config['deployment_type']='script_web' if setup else 'application'
+            if setup: config['script_config']=json.loads(setup['contents'])
             return dict(id=resource_id(stack),name=stack['name'],config=config,services=service_evidence(services),
                         next_operation='deploy' if needs_deploy(services) else 'start_or_redeploy',
                         deployment_files=[dict(path=f['path'],contents=redact(f['contents'])[:2500]) for f in stack.get('info',{}).get('remote_contents',[]) if f['path'] in (config['file_paths'] or ['compose.yaml'])])
@@ -404,9 +473,23 @@ class Assistant:
             if path not in i['paths']: raise ValueError('File was not in the inspected tree')
             gh,_=self.github(core,i['stack'],i['repo'],i['account'])
             return dict(path=path,contents=redact(gh.file(path,i['commit']))[:20000])
+        if name in ('analyze_script','prepare_script_app'):
+            i=self.inspection(s,a['inspection'])
+            if name=='analyze_script':
+                entry=script_apps.path(a['path'])
+                if entry not in i['paths']: raise ValueError('Script is not in the inspected source.')
+                gh,_=self.github(core,i.get('stack',''),i['repo'],i['account'])
+                return script_apps.analyze(entry,gh.file(entry,i['commit']))
+            result=self.script_source(core,i,a['script_config'])
+            return self.run_tool(core,s,'prepare_files',dict(stack=a['stack'],inspection=a['inspection'],compose_path=result['compose_path'],
+                files=result['files'],summary='Prepare Script Web App: '+result['config']['title']+'. Original scripts are unchanged. Save settings, then Deploy.'))
         if name=='prepare_files':
             i=self.inspection(s,a['inspection']); stack=core.api('read','GetStack',{'stack':a['stack']})
             if repo_name(stack['config']['repo'])!=i['repo'] or (stack['config'].get('branch') or 'main')!=i['branch']: raise ValueError('Inspected source does not match this deployment')
+            if any(f.get('path','').startswith(script_apps.ROOT+'/') for f in a['files']):
+                target=stack['config']
+                if target.get('run_directory') not in (None,'','.') or target.get('files_on_host') or target.get('linked_repo') or target.get('swarm_id') or target.get('git_provider')!='github.com':
+                    raise ValueError('Script Web App requires a direct GitHub deployment with run directory .; choose a separate Deployment for this tool.')
             validate_files(a['files']); safe_path(a['compose_path'])
             compose_source=str(PurePosixPath(stack['config'].get('run_directory') or '.')/a['compose_path'])
             if a['compose_path'] not in [f['path'] for f in a['files']] and compose_source not in i['paths']:
@@ -425,6 +508,11 @@ class Assistant:
             return {'draft_id':draft['id'],'status':'draft_only','validation':'YAML and deployment policy checked; no Docker build has run.'}
         if name=='create_deployment':
             i=self.inspection(s,a['inspection'])
+            if a.get('deployment_type')=='script_web':
+                if a.get('run_directory','.') not in ('','.'): raise ValueError('Script paths are relative to the repository root.')
+                result=self.script_source(core,i,a.get('script_config'))
+                a=a | dict(files=result['files'],compose_path=result['compose_path'],run_directory='.')
+            elif a.get('deployment_type','application')!='application': raise ValueError('Unsupported deployment type.')
             if not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}',a['name']): raise ValueError('Use a simple deployment name of up to 64 characters')
             if not any(t['id']==a['server_id'] for t in core.access('targets')): raise PermissionError('Your groups do not grant deployment access to this server')
             status=core.access('status'); owner=a.get('owner_group_id','')

@@ -12,6 +12,11 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.scriptPreview {
+  align-self: start;
+  background: var(--mantine-color-body);
+  min-width: 0;
+}
 .fileEntry {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

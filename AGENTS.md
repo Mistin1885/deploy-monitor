@@ -62,8 +62,11 @@
 - Pre Build Images defaults on for new deployments. Keep the latest five complete
   image sets, validate immutable image IDs on restore, and never confuse image
   restoration with restoring database contents or bind-mounted host files.
-- LAN ingress allows actual loopback / 10.255.0.0/16 peers only. Do not trust
+- Management-platform LAN ingress allows actual loopback / 10.255.0.0/16 peers only. Do not trust
   client forwarding headers or mount incoming webhook handlers. Keep local API docs.
+  This restriction does not apply to deployed services or generated Gradio apps.
+  They must accept normal published-port and Cloudflared/reverse-proxy connections;
+  the user manages their access controls and publication separately.
 - Before reporting completion, distinguish local build checks, host Docker build
   and running-browser verification. The Chinese HTML guide must use real screenshots.
 

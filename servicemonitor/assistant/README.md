@@ -1,5 +1,62 @@
 # Deploy Monitor AI Assistant v1
 
+## Script Web Apps (manual and AI)
+
+Deployments → New Deployment → **Script Web App** provides Source → Tool setup →
+Review. Saving does not deploy. Use the existing Deploy action, then open Ports &
+Links and test with sample data. There is no Publish step or public tunnel.
+
+Manual setup uses authenticated `scripts/*` deterministic endpoints in the private
+preparation service. It does not call a model, consume AI budget, or require AI to
+be enabled. The preparation sidecar must still be running. The UI and AI share
+`script_apps.py` validation/generation. Original application files are not edited.
+Generated files are stored under `.deploy-monitor/script/` in `managed_files` and
+overlaid on the isolated checkout. Settings can be exported/imported from the UI.
+
+Start with a working single Python/Bash command, or choose a simple Python function.
+Each argument stays fixed unless the user explicitly maps it to an input or output.
+Python scanning uses AST only; it never imports the source or executes `--help`.
+Interactive terminal input, known desktop automation and unsupported signatures
+produce author guidance. Static analysis is bounded and is not a proof of behavior.
+
+The first version supports text, numbers, choices, booleans (function parameters),
+single-file inputs, JSON-compatible function results and file downloads. Command
+checkbox flag insertion, dynamic Python signatures, interactive scripts, Windows
+desktop applications and multi-step shell commands require author changes. Python
+dependencies use a requirements text file; projects using other package managers
+need an author-provided requirements file for this version. System tools use explicit
+Debian package names. No packages are installed on the deployment host.
+
+Each image contains separate web/tool Python environments and the reviewed setup.
+Every job runs in a child process with its own working directory. Tool code should
+read packaged assets relative to `__file__`/its script path and write results in the
+current job directory or `TOOL_OUTPUT_DIR`. Default limits are one concurrent job,
+20 queued jobs, 300 seconds, 1 CPU, 1 GiB memory, 512 MiB shared temporary job storage,
+50 MiB per upload/download and 24-hour retention. Container replacement clears
+temporary results. Downloads require the originating browser session and expire.
+The Gradio service uses the platform's neutral light/dark palette and system fonts.
+
+The loopback/10.255.0.0/16 restriction applies only to the Deploy Monitor management
+platform. Generated services listen on 0.0.0.0:7860 inside their containers and use
+standard published ports. They accept Docker bridge/NAT, LAN and reverse-proxy
+connections, including Cloudflared routes. Operators manage service access controls
+and publication separately; the generated app has no platform account integration.
+Client forwarding headers do not grant session or download access.
+
+Runtime version 2 removes the incorrectly inherited platform IP allowlist. For an
+existing version 1 tool, use Edit tool setup → Scan source → Prepare & review →
+Save settings → Deploy. Re-deploying unchanged version 1 files does not upgrade them.
+Restoring a version 1 image from History also restores its old network behavior.
+
+History retains immutable images and Compose snapshots including the script setup
+label. Restoring an image restores the setup baked into that image, not the current
+editable settings shown in Config or any runtime data. Updating tool settings never
+automatically redeploys. Conversion from an Application explicitly reviews replacement
+of the primary Compose entry; use a separate Deployment to preserve an existing app.
+
+The assistant image build has an isolated Gradio test stage. It tests Python CLI,
+Bash CLI and function workers, upload/download session boundaries, timeout and requests from loopback, LAN, Docker NAT, public IPv4/IPv6 and proxies. These tests do not establish behavior of arbitrary user scripts.
+
 The right-side assistant prepares GitHub deployments, inspects runtime/build logs,
 and proposes start, stop, and redeploy operations. It uses the existing Stack API,
 permissions, providers and name-input confirmation UI. Application code, dependency

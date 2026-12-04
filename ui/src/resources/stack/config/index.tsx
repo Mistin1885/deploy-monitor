@@ -2,6 +2,7 @@ import { access, useAccess } from "@/components/permissions/access-api";
 import { useQuery } from "@tanstack/react-query";
 import { Select as TargetSelect } from "@mantine/core";
 import DeploymentPorts from "./ports";
+import ScriptSettings from '../script-settings';
 import {
   usePermissions,
   useRead,
@@ -940,6 +941,8 @@ export default function StackConfig({
   }
 
   return (
+    <>
+    <ScriptSettings id={id} name={stack.name} config={config} disabled={disabled || Object.keys(update).length > 0} />
     <Config
       titleOther={titleOther}
       disabled={disabled}
@@ -952,5 +955,6 @@ export default function StackConfig({
       groups={groups}
       fileContentsLanguage="yaml"
     />
+    </>
   );
 }

@@ -1,0 +1,131 @@
+"""Real Gradio/worker smoke checks, run inside the Docker test stage."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import script_apps
+
+HAS_GRADIO = importlib.util.find_spec('gradio') is not None
+
+
+@unittest.skipUnless(HAS_GRADIO, 'Gradio runtime checks run in the container build stage')
+class RuntimeTests(unittest.TestCase):
+    def session(self, client):
+        return next(v for k,v in client.cookies.items() if k.startswith('dm_tool_'))
+
+    def queued_run(self, client, data):
+        session='test-'+str(time.time_ns())
+        response=client.post('/gradio_api/queue/join',json={'data':data,'fn_index':0,'session_hash':session})
+        self.assertEqual(response.status_code,200,response.text)
+        with client.stream('GET','/gradio_api/queue/data?session_hash='+session) as stream:
+            for line in stream.iter_lines():
+                if line.startswith('data: '):
+                    message=json.loads(line[6:])
+                    if message.get('msg')=='process_completed':
+                        self.assertTrue(message['success'],message)
+                        return message['output']['data']
+        self.fail('The Gradio queue did not complete the job.')
+
+    def load(self, language='python', mode='command', timeout=5):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        root=Path(self.temp.name); work=root/'jobs'; source=root/'source'; source.mkdir(); work.mkdir()
+        entry='task.sh' if language=='bash' else 'task.py'
+        (source/entry).write_text('printf "%s" "$1" > "$2"\nprintf "Bash finished"\n' if language=='bash' else
+            'import sys\nfrom pathlib import Path\ndef report(text: str):\n    Path("report.txt").write_text(text.upper())\n    print("Function finished")\n    return {"report":"report.txt"}\nif __name__=="__main__":\n    Path(sys.argv[2]).write_text(sys.argv[1].upper())\n    print("Python finished")\n')
+        cfg=dict(title='Test tool', description='Test only', language=language, mode=mode, entry=entry, no_dependencies=True,
+                 function='report' if mode=='function' else '', args=[] if mode=='function' else ['hello','out.txt'],
+                 inputs=[dict(name='text',label='Text',kind='text',required=True,**({} if mode=='function' else {'argument':0}))],
+                 outputs=[dict(label='Report',**({'key':'report'} if mode=='function' else {'path':'out.txt','argument':1}))], timeout=timeout)
+        bundle=script_apps.generate(cfg,'0'*40)
+        for f in bundle['files']:
+            destination=source/f['path']; destination.parent.mkdir(parents=True,exist_ok=True); destination.write_text(f['contents'])
+        environment=patch.dict(os.environ,TOOL_SOURCE=str(source),TOOL_WORK=str(work),TOOL_PYTHON=sys.executable,
+                               GRADIO_TEMP_DIR=str(work/'gradio'),GRADIO_ANALYTICS_ENABLED='False')
+        environment.start(); self.addCleanup(environment.stop)
+        spec=importlib.util.spec_from_file_location('runtime_'+language+'_'+mode,source/script_apps.ROOT/'app.py')
+        module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        return module,source,work
+
+    def test_python_bash_function_and_session_downloads(self):
+        from fastapi.testclient import TestClient
+        for language,mode in [('python','command'),('bash','command'),('python','function')]:
+            with self.subTest(language=language,mode=mode):
+                module,_,_=self.load(language,mode)
+                with TestClient(module.create_app(),client=('127.0.0.1',50000)) as client:
+                    self.assertEqual(client.get('/healthz').status_code,200)
+                    self.assertEqual(client.get('/').status_code,200)
+                    page=client.get('/config').json()
+                    self.assertTrue(page['components'])
+                    sid=self.session(client)
+                    queued=self.queued_run(client,['hello'])
+                    self.assertIn('Completed successfully',queued[0])
+                    text,links=module.execute(['hello'],sid)
+                    self.assertIn('Completed successfully',text)
+                    url=re.search(r'href="([^"]+)"',links).group(1)
+                    response=client.get(url)
+                    self.assertEqual(response.status_code,200)
+                    self.assertEqual(response.text,'hello' if language=='bash' else 'HELLO')
+                    client.cookies.clear()
+                    self.assertEqual(client.get(url).status_code,404)
+
+    def test_upload_ownership(self):
+        from fastapi.testclient import TestClient
+        module,source,work=self.load()
+        module.CONFIG['inputs'][0]['kind']='file'
+        with TestClient(module.create_app(),client=('127.0.0.1',50000)) as client:
+            client.get('/')
+            response=client.post('/gradio_api/upload',files={'files':('sample.txt',b'hello','text/plain')})
+            self.assertEqual(response.status_code,200,response.text)
+            uploaded=response.json()[0]
+            sid=self.session(client)
+            queued=self.queued_run(client,[{'path':uploaded,'orig_name':'sample.txt','meta':{'_type':'gradio.FileData'}}])
+            self.assertIn('Completed successfully',queued[0])
+            self.assertIn(str(Path(uploaded).resolve()),module.SESSIONS[sid]['uploads'])
+            module.SESSIONS['other']={'at':0,'uploads':set()}
+            text,_=module.execute([uploaded],'other')
+            self.assertIn('Upload this file',text)
+
+    def test_published_service_access_through_nat_and_proxies(self):
+        from fastapi.testclient import TestClient
+        module,_,_=self.load()
+        for peer in ('127.0.0.1', '10.255.1.2', '172.18.0.1', '192.168.1.9', '203.0.113.8', '::1', '2001:db8::1'):
+            with self.subTest(peer=peer), TestClient(module.create_app(),client=(peer,50000)) as client:
+                self.assertEqual(client.get('/healthz').status_code,200)
+                self.assertEqual(client.get('/',headers={'x-forwarded-for':'198.51.100.4','x-forwarded-proto':'https'}).status_code,200)
+                result=self.queued_run(client,['hello'])
+                self.assertIn('Completed successfully',result[0])
+                url=re.search(r'href="([^"]+)"',result[1]).group(1)
+                self.assertEqual(client.get(url).text,'HELLO')
+                client.cookies.clear()
+                self.assertEqual(client.get(url).status_code,404)
+
+    def test_timeout_and_download_escape(self):
+        module,source,work=self.load(timeout=1)
+        module.SESSIONS['test']={'at':0,'uploads':set()}
+        (source/'task.py').write_text('import time\ntime.sleep(30)\n')
+        text,_=module.execute(['hello'],'test')
+        self.assertIn('time limit',text)
+        (source/'task.py').write_text('import os,sys\nos.symlink("/etc/passwd",sys.argv[2])\n')
+        text,links=module.execute(['hello'],'test')
+        self.assertIn('download file was not created',text)
+        self.assertEqual(links,'')
+
+    def test_zero_input_callback(self):
+        from fastapi.testclient import TestClient
+        module,_,_=self.load()
+        module.CONFIG['inputs']=[]
+        with TestClient(module.create_app(),client=('127.0.0.1',50000)) as client:
+            client.get('/')
+            output=self.queued_run(client,[])
+            self.assertIn('Completed successfully',output[0])
+
+
+if __name__=='__main__': unittest.main()

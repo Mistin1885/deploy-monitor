@@ -76,7 +76,7 @@ export default function AssistantPanel() {
         </Group>
       </Group>
       <Stack p="sm" gap="xs" className={classes.context}>
-        <Group wrap="nowrap" gap="xs"><Select aria-label="Conversation" placeholder="New conversation" value={sessionId} data={(sessions.data || []).map(s => ({ value: s.id, label: s.title }))} onChange={v => { setSessionId(v); setError(''); }} style={{ flex: 1 }} searchable /><ActionIcon variant="default" aria-label="New conversation" onClick={() => { setSessionId(null); setStackId(current || null); setInput(''); setError(''); }}><Plus size={18} /></ActionIcon></Group>
+        <Group wrap="nowrap" gap="xs"><Select aria-label="Conversation" placeholder="New conversation" value={sessionId} data={(sessions.data || []).map(s => ({ value: s.id, label: s.title }))} onChange={v => { setSessionId(v); setError(''); }} style={{ flex: 1, minWidth: 0 }} searchable /><ActionIcon variant="default" style={{ flexShrink: 0 }} aria-label="New conversation" onClick={() => { setSessionId(null); setStackId(current || null); setInput(''); setError(''); }}><Plus size={18} /></ActionIcon></Group>
         {sessionId ? <Text size="sm">{selectedName ? `Deployment: ${selectedName}` : 'No deployment selected'}</Text> : <Select label="Deployment context" placeholder="New deployment / no selection" searchable clearable value={stackId} onChange={setStackId} data={(deployments.data || []).map(d => ({ value: d.id, label: d.name }))} />}
         {current && selected !== current && <Button size="xs" variant="default" onClick={() => { setSessionId(null); setStackId(current); setInput(''); }}>New chat for this deployment</Button>}
       </Stack>

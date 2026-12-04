@@ -64,17 +64,20 @@ def deployment_path(path):
 
 def validate_files(files):
     if not isinstance(files,list) or not 1<=len(files)<=12: raise ValueError('Provide 1–12 deployment files')
+    from script_apps import validate_bundle, ROOT
+    generated = validate_bundle(files)
     seen=set()
     for file in files:
         if not isinstance(file,dict) or set(file)-{'path','contents'}: raise ValueError('Invalid deployment file')
-        path=deployment_path(file['path'])
+        is_script = generated and file['path'].startswith(ROOT + '/')
+        path=safe_path(file['path']) if is_script else deployment_path(file['path'])
         if path in seen: raise ValueError('Duplicate file path')
         seen.add(path)
         text=file['contents']
         if not isinstance(text,str) or len(text.encode())>64000 or '\0' in text: raise ValueError('Invalid file contents')
         if any(re.search(pattern,text) for pattern,_ in SECRET_PATTERNS[:1]):
             raise ValueError('Remove credentials from deployment files')
-        if path.endswith(('.yaml','.yml')):
+        if path.endswith(('.yaml','.yml')) and not is_script:
             try: data=yaml.safe_load(text)
             except yaml.YAMLError as e: raise ValueError('Invalid Compose YAML: '+str(e)[:600]) from None
             if not isinstance(data,dict) or not isinstance(data.get('services'),dict) or not data['services']:
@@ -152,7 +155,9 @@ class Github:
             contents=redact(contents)[:6000]
             if size+len(contents)>18000: break
             files.append({'path':path,'contents':contents}); size+=len(contents)
-        return dict(repo=self.repo,branch=branch,commit=sha,paths=paths,files=files,truncated=tree.get('truncated',False) or len(entries)>3000)
+        links=[x['path'] for x in tree.get('tree',[]) if x.get('mode')=='120000']
+        blockers=['This repository contains symbolic links ('+', '.join(links[:5])+'). Platform-managed source staging cannot copy symbolic links. Ask the author to provide a dedicated tool repository with regular files, or commit and manage deployment files in the repository.'] if links else []
+        return dict(repo=self.repo,branch=branch,commit=sha,paths=paths,files=files,truncated=tree.get('truncated',False) or len(entries)>3000,script_blockers=blockers)
 
     def commit(self,branch,expected,files,message):
         validate_files(files)

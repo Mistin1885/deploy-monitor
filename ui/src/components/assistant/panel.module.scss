@@ -11,7 +11,7 @@
 .wide { width: 640px; }
 .header, .context { border-bottom: 1px solid var(--mantine-color-default-border); }
 .header { flex-shrink: 0; }
-.context { max-height: 190px; overflow-y: auto; }
+.context { max-height: 190px; overflow-y: auto; flex-shrink: 0; }
 .messages { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 16px; overscroll-behavior: contain; }
 .message { margin: 12px 0; min-width: 0; }
 .userMessage { margin: 12px 0 12px 24px; padding: 10px 12px; border-radius: var(--mantine-radius-md); border: 1px solid var(--mantine-color-default-border); }

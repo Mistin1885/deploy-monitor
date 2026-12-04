@@ -1,5 +1,15 @@
+FROM python:3.12-slim AS script-runtime-check
+WORKDIR /checks
+RUN --mount=type=cache,id=deploy-monitor-gradio-pip,target=/root/.cache/pip pip install gradio==6.33.0
+COPY servicemonitor/assistant/script_apps.py ./
+COPY servicemonitor/assistant/script_templates ./script_templates
+COPY servicemonitor/assistant/tests/test_script_runtime.py ./tests/test_script_runtime.py
+ENV GRADIO_ANALYTICS_ENABLED=False
+RUN python -m unittest discover -s tests -p 'test_script_runtime.py' -v && touch /runtime-verified
+
 FROM python:3.12-slim
 WORKDIR /app
+COPY --from=script-runtime-check /runtime-verified /runtime-verified
 COPY servicemonitor/assistant/requirements.txt ./
 RUN --mount=type=cache,id=deploy-monitor-assistant-pip,target=/root/.cache/pip pip install -r requirements.txt
 COPY servicemonitor/assistant ./
