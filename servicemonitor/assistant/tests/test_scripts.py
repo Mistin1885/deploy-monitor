@@ -69,6 +69,103 @@ class ScriptTests(unittest.TestCase):
                   config(language='bash',mode='function',entry='a.sh',function='main')]:
             with self.subTest(config=c), self.assertRaises(ValueError): scripts.validate(c)
 
+    def test_legacy_normalization_and_multi_tool_allowlist(self):
+        c=scripts.validate(config())
+        self.assertEqual(c['default_tool'],'main')
+        self.assertEqual(c['tools'][0]['entry'],'report.py')
+        self.assertNotIn('entry',c)
+        self.assertEqual(c,scripts.validate(c))
+        second={**c['tools'][0],'id':'bash','title':'Bash report','entry':'report.sh','language':'bash'}
+        c['tools'].append(second)
+        c['default_tool']='bash'
+        validate_files(scripts.generate(c)['files'])
+        for patcher in [lambda v: v.update(default_tool='missing'),
+                        lambda v: v['tools'][1].update(id='main'),
+                        lambda v: v['tools'][1].update(title='Log report'),
+                        lambda v: v['tools'][1].update(enabled=False),
+                        lambda v: v['tools'][1].update(port=9000),
+                        lambda v: v.update(entry='unreviewed.py')]:
+            bad=copy.deepcopy(c); patcher(bad)
+            with self.assertRaises(ValueError): scripts.validate(bad)
+
+    def test_ai_requires_human_feature_selection_and_exact_entries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store=Store(Path(directory)/'test.sqlite','a'*40); app=Assistant(store)
+            core=Mock(); core.user={'id':'user','admin':False}
+            inspection=dict(id='inspection',repo='owner/repo',branch='main',commit='a'*40,stack='',account='',paths=['report.py','helper.py'])
+            session=dict(id='session',owner='user',messages=[],inspections={'inspection':inspection})
+            store.put('session','session',session,'user')
+            c=scripts.validate(config())
+            with self.assertRaisesRegex(ValueError,'select_script_tools'): app.require_script_selection(session,inspection,c)
+            candidate={k:c['tools'][0][k] for k in ('id','title','description','language','mode','entry','function')}
+            gh=Mock(); gh.file.return_value='print("hello")'
+            with patch.object(app,'github',return_value=(gh,{})):
+                proposed=app.run_tool(core,session,'select_script_tools',dict(inspection='inspection',candidates=[candidate]))
+            id=proposed['script_selection']
+            with self.assertRaisesRegex(ValueError,'confirm'): app.require_script_selection(session,inspection,c)
+            other=Mock(); other.user={'id':'other','admin':False}
+            with self.assertRaises(PermissionError): app.confirm_script_selection(other,id,dict(selected=['main'],default_tool='main'))
+            for selected,default in [([],''),(['fake'],'fake'),(['main'],'fake')]:
+                with self.assertRaises(ValueError): app.confirm_script_selection(core,id,dict(selected=selected,default_tool=default))
+            app.confirm_script_selection(core,id,dict(selected=['main'],default_tool='main'))
+            app.require_script_selection(session,inspection,c)
+            with self.assertRaises(ValueError): app.confirm_script_selection(core,id,dict(selected=['main'],default_tool='main'))
+            changed=copy.deepcopy(c); changed['tools'][0]['entry']='helper.py'
+            with self.assertRaisesRegex(ValueError,'exactly'): app.require_script_selection(session,inspection,changed)
+            changed=copy.deepcopy(c); changed['tools'].append({**changed['tools'][0],'id':'helper','title':'Helper'})
+            with self.assertRaisesRegex(ValueError,'exactly'): app.require_script_selection(session,inspection,changed)
+            with self.assertRaises(ValueError): app.require_script_selection(session,{**inspection,'commit':'b'*40},c)
+            # Repeated preparation reuses the confirmation; an explicit reselect revokes it.
+            with patch.object(app,'github',return_value=(gh,{})):
+                reused=app.run_tool(core,session,'select_script_tools',dict(inspection='inspection',candidates=[candidate]))
+            self.assertTrue(reused['selection_confirmed'])
+            app.require_script_selection(session,inspection,c)
+            with patch.object(app,'github',return_value=(gh,{})):
+                app.run_tool(core,session,'select_script_tools',dict(inspection='inspection',candidates=[candidate],reselect=True))
+            with self.assertRaises(ValueError): app.require_script_selection(session,inspection,c)
+            core.api.assert_not_called()
+
+    def test_recovery_points_to_actual_setting_and_keeps_confirmed_choice(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store=Store(Path(directory)/'test.sqlite','a'*40); app=Assistant(store)
+            session=dict(id='s',owner='u',messages=[],inspections={'i':dict(repo='owner/repo',branch='main',commit='a'*40)},script_selection='r')
+            store.put('session','s',session,'u')
+            store.put('script_selection','r',dict(id='r',owner='u',session='s',status='confirmed',inspection='i',selected=['main'],default_tool='main',candidates=[dict(id='main',title='Report',entry='report.py',mode='command',function='')]),'u')
+            issues=[dict(tool='create_deployment',error='Tool main: outputs[].path is required for command downloads.')]
+            app.record_recovery('s',issues)
+            current=store.get('session','s'); r=current['messages'][-1]['recovery']
+            self.assertTrue(r['feature_selection_saved'])
+            self.assertIn('Script Web App',r['location'])
+            self.assertIn('summary.json',r['checks'][0])
+            self.assertIn('file-output contract',r['prompt'])
+            self.assertIn('README entry table',r['prompt'])
+            self.assertIn('stdin closed',r['prompt'])
+            for platform_instruction in ('Deploy Monitor', 'Continue repair', 'Pull & retry', 'outputs[].path', 'Settings', 'select_script_tools'):
+                self.assertNotIn(platform_instruction,r['prompt'])
+            self.assertIn('report.py',r['prompt'])
+            self.assertEqual(store.get('script_selection','r')['status'],'confirmed')
+            self.assertNotIn('arguments',current['repair_context'])
+            app.event('s','progress','Choose a repository file using a relative path without spaces.')
+            app.event('s','assistant','The automatic repair limit was reached. Review the retained draft and logs, or copy the deployment prompt for your development AI.')
+            public=app.public_session(store.get('session','s'))
+            self.assertEqual(public['messages'][-1]['kind'],'recovery')
+            self.assertIn('Entry:',public['messages'][-1]['recovery']['checks'][0])
+
+    def test_reinspection_reuses_only_the_same_pinned_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store=Store(Path(directory)/'test.sqlite','a'*40); app=Assistant(store)
+            core=Mock(); core.user={'id':'u','admin':False}
+            session=dict(id='s',owner='u',messages=[],inspections={})
+            store.put('session','s',session,'u')
+            gh=Mock(); gh.repo='owner/repo'; gh.inspect.return_value=dict(commit='a'*40,paths=['report.py'])
+            with patch.object(app,'github',return_value=(gh,{'account':'','config':None})):
+                first=app.run_tool(core,session,'inspect_repository',{'repo':'owner/repo'})
+                second=app.run_tool(core,session,'inspect_repository',{'repo':'owner/repo'})
+                self.assertEqual(first['inspection'],second['inspection'])
+                gh.inspect.return_value=dict(commit='b'*40,paths=['report.py'])
+                third=app.run_tool(core,session,'inspect_repository',{'repo':'owner/repo'})
+                self.assertNotEqual(first['inspection'],third['inspection'])
+
     def test_manual_setup_does_not_require_ai_or_budget(self):
         with tempfile.TemporaryDirectory() as directory:
             store=Store(Path(directory)/'test.sqlite','a'*40)

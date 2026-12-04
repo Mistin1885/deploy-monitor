@@ -18,9 +18,9 @@ export type Status = { enabled: boolean; provider: string; model: string; usage:
 export type SourceFile = { path: string; contents: string };
 export type Draft = { id: string; name: string; summary: string; files: SourceFile[]; before: Record<string, string | null>; inspection: { repo: string; branch: string; commit: string }; compose_path: string };
 export type Action = { id: string; kind: string; status: string; confirm_text: string; summary: string; expires: number; error?: string; result?: any; payload: any };
-export type Message = { report?: import('./ports').PortReport; stack?: string; id: string; kind: string; text: string; action?: string; draft?: string; result?: any };
+export type Message = { recovery?: import('./recovery').Recovery; selection?: string; report?: import('./ports').PortReport; stack?: string; id: string; kind: string; text: string; action?: string; draft?: string; result?: any };
 export type Task = { id: string; status: string; kind: string; cancel: boolean; error?: string };
-export type Session = { id: string; title: string; stack: string; messages: Message[]; actions: Action[]; drafts: Draft[]; tasks: Task[] };
+export type Session = { script_selections?: import('./script-selection').ScriptSelection[]; id: string; title: string; stack: string; messages: Message[]; actions: Action[]; drafts: Draft[]; tasks: Task[] };
 
 export function useAIStatus() {
   const user = useUser().data;

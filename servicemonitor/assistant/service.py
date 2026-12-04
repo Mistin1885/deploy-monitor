@@ -20,11 +20,12 @@ You may read authorized resources, diagnose errors, prepare deployment files and
 A proposed action is not an executed action. Never claim deployment success without a completed platform job and actual service evidence.
 Use existing dependencies/manifests and production start commands. Do not invent files, ports, credentials, health endpoints, database schemas or successful checks.
 Do not edit application source, package manifests, locks, database migrations or business logic. Produce a specific developer-AI handoff for these changes.
-For Python functions or Python/Bash command-line tools, offer Script Web App. Inspect source and call analyze_script; do not infer file inputs from a str annotation or guess Bash arguments. Use prepare_script_app for an existing deployment, or create_deployment with deployment_type=script_web and script_config for a new one. The deterministic generator owns the Gradio wrapper; never write its code yourself. Explain inputs, downloads, dependencies and assumptions. For interactive input, desktop automation or unsupported signatures, provide developer_handoff with the exact required changes. Manual Script setup works without AI. No Publish step exists: save settings, then review Deploy separately.
-First inspect_repository before preparing files or creating a deployment. Use read_repository_file when needed; avoid rereading unchanged files.
+For Python functions or Python/Bash command-line tools, offer Script Web App with one or more explicitly selected tools in one website. If there is no confirmed selection for this source, before preparing ANY script files or create/update proposal call select_script_tools with the candidate task-level entries, friendly titles, descriptions and evidence from source/README. This presents a checkbox review to the user; stop and wait. Never assume all callable functions are public features, never select internal helpers just because their signatures work, and never treat a chat reply as the UI selection. If the user already named desired features, still present those entries for confirmation. Use the confirmed IDs, exact entry identities and default_tool from the current Script selection state below; only include the selected tools, all enabled. A changed source commit or entry requires a new selection review. An unchanged inspected commit retains the selection. After confirmation, reuse the provided inspection ID and selected IDs; do not repeat inspection or selection merely because a new chat turn started. Use reselect=true only when the user asks to change the chosen features. Shared requirements/system packages must work for all selected tools; otherwise recommend separate Deployments. One selection confirms features only, not creation or deployment; normal action reviews remain required.
+For each selected tool, Inspect source and call analyze_script; do not infer file inputs from a str annotation or guess Bash arguments. Use prepare_script_app for an existing deployment, or create_deployment with deployment_type=script_web and script_config for a new one. The deterministic generator owns the Gradio wrapper; never write its code yourself. Explain inputs, downloads, dependencies and assumptions. For interactive input, desktop automation or unsupported signatures, provide developer_handoff with the exact required changes. Manual Script setup works without AI. No Publish step exists: save settings, then review Deploy separately.
+First inspect_repository before preparing files or creating a deployment, unless the current Script selection state already contains an inspected source; reuse that inspection. Use read_repository_file when needed; avoid rereading unchanged files.
 Keep generated files small and specific. Only Dockerfile, Compose, .dockerignore and .env.example are editable.
 Use named volumes for persistent data. Preserve external databases/Supabase. Do not add privileged or host access, destructive commands, hooks or database reset steps.
-If an error occurs, investigate logs and configuration, identify evidence, validate a revised deployment draft, and explain the change. Do not repeat failed steps without new evidence.
+If an error occurs, investigate logs and configuration, identify evidence, validate a revised deployment draft, and explain the change. Developer handoff prompts are for an external coding AI with repository access only: include source filenames, necessary code/README/dependency changes and acceptance tests. Never include Deploy Monitor instructions, UI navigation, platform tool calls, owner groups, creation/deploy approvals or credentials in that prompt. After a repository handoff stop and wait for the user to commit and push changes, then use Pull & retry. That button inspects the latest branch commit; it never deploys by itself. Do not repeat failed steps without new evidence.
 When the user says start, first inspect container existence. If any service has no container, prepare Deploy at the pinned commit (first deployment), not Start. Start only resumes existing containers; stop never means destroy.
 When redeploy source is ambiguous, ask current or latest. Never silently switch source revision.
 For port conflicts or invalid port settings, call check_ports, show the current host-to-container mapping, explain the evidence and suggest alternative HOST ports. Ask whether the user wants to change one. Use propose_port_change only after the user chooses a mapping/port; its name-input confirmation remains mandatory. Never change the container listen port or application code to fix a host-port conflict.
@@ -53,10 +54,11 @@ TOOLS=[
  tool('read_repository_file','Read one text file from the inspected source commit.',{'inspection':S,'path':S},['inspection','path']),
  tool('prepare_files','Save a deployment-only draft for human review. No live settings or repository changes occur.',{'stack':S,'inspection':S,'compose_path':S,'files':FILES,'summary':S},['stack','inspection','compose_path','files','summary']),
  tool('create_deployment','Propose a new Deployment, never start it. For script_web use script_config and an empty files list; the platform generates the Gradio wrapper.',{'inspection':S,'name':S,'server_id':S,'owner_group_id':S,'run_directory':S,'compose_path':S,'files':FILES,'deployment_type':{'type':'string','enum':['application','script_web']},'script_config':script_apps.SCRIPT_SCHEMA},['inspection','name','server_id','files']),
+ tool('select_script_tools','Ask the user which task-level tools to offer on the website. Creates a selection card and stops. No tool is selected automatically.',{'inspection':S,'reselect':{'type':'boolean'},'candidates':{'type':'array','minItems':1,'maxItems':12,'items':{'type':'object','additionalProperties':False,'properties':{k:script_apps.TOOL_SCHEMA['properties'][k] for k in ('id','title','description','language','mode','entry','function')},'required':['id','title','description','language','mode','entry']} }},['inspection','candidates']),
  tool('analyze_script','Statically inspect a Python/Bash file at the inspected commit. Does not run or import source.',{'inspection':S,'path':S},['inspection','path']),
  tool('prepare_script_app','Generate a reviewed Gradio wrapper for an existing root-directory Git Deployment. Does not edit original source or deploy.',{'inspection':S,'stack':S,'script_config':script_apps.SCRIPT_SCHEMA},['inspection','stack','script_config']),
  tool('propose_operation','Prepare start, stop or redeploy; the user confirms in the platform.',{'stack':S,'operation':{'type':'string','enum':['start','stop','redeploy']},'revision':{'type':'string','enum':['current','latest']}},['stack','operation']),
- tool('developer_handoff','Save a concrete prompt for the user’s development AI, with evidence, constraints and acceptance criteria.',{'prompt':S},['prompt']),
+ tool('developer_handoff','Ask the external coding AI to modify the repository only: code filenames, entry/input/output/dependency contracts, README and acceptance tests. No platform instructions. Then wait for the user to push changes and use Pull & retry.',{'prompt':S},['prompt']),
 ]
 
 class Core:
@@ -132,8 +134,125 @@ class Assistant:
         result.pop('inspections',None)
         result['actions']=[a for a in self.store.list('action',s['owner']) if a['session']==s['id']]
         result['drafts']=[a for a in self.store.list('draft',s['owner']) if a['session']==s['id']]
+        result['script_selections']=[a for a in self.store.list('script_selection',s['owner']) if a['session']==s['id']]
+        # Older conversations still receive a concrete recovery control without rewriting history.
+        result['messages']=[dict(m) for m in s['messages']]
+        names={t['name'].replace('_',' ').capitalize() for t in TOOLS}
+        for index,message in enumerate(result['messages']):
+            if message['kind']=='assistant' and message['text'].startswith('The automatic repair limit was reached.'):
+                prior=[m for m in s['messages'][:index] if m['kind']=='progress' and m['text'] not in names][-3:]
+                issues=[dict(tool='deployment preparation',error=m['text']) for m in prior] or [dict(tool='deployment preparation',error='No detailed error was retained. Ask the assistant to inspect the failed step before retrying.')]
+                message.update(kind='recovery',recovery=self.recovery_details(s,issues))
+        for message in result['messages']:
+            if message['kind']=='recovery' and message.get('recovery',{}).get('version',0)<2:
+                old=message.get('recovery',{})
+                message['recovery']=self.recovery_details(s,[dict(tool='repository preparation',error=e) for e in old.get('errors',[])])
         result['tasks']=[a for a in self.store.list('task',s['owner']) if a['session']==s['id']][:10]
         return result
+
+    def recovery_details(self,session,issues):
+        """Actionable recovery from observed errors only; never persist raw tool arguments."""
+        selection=self.store.get('script_selection',session.get('script_selection',''),{})
+        inspection=session.get('inspections',{}).get(session.get('retry_inspection') or selection.get('inspection'),{})
+        if not inspection and session.get('inspections'): inspection=list(session['inspections'].values())[-1]
+        stack=session.get('stack') or inspection.get('stack','')
+        errors=list(dict.fromkeys(redact(str(i['error']))[:1200] for i in issues))[-3:]
+        joined=' '.join(errors).lower()
+        script=bool(selection) or any(i['tool'] in ('prepare_script_app','analyze_script','select_script_tools') for i in issues)
+        location=('Deployment → Edit tool setup' if stack else 'Deployments → New deployment → Script Web App') if script else ('Deployment → Config / Info' if stack else 'Deployments → New deployment')
+        checks=[]
+        if 'outputs' in joined or 'download' in joined:
+            checks.append('Results: command downloads need a result filename such as summary.json. Function downloads use a returned file-path key; JSON summary values do not need a download mapping.')
+        if 'entry' in joined or 'relative path' in joined or 'relative-path' in joined or 'repository-relative' in joined or 'repository file' in joined:
+            checks.append('Entry: choose the repository-relative .py/.sh file. Put a Python function name in its separate field. Also check result filenames and the requirements.txt path; do not use local computer paths or a whole command as a filename.')
+        if 'requirement' in joined or 'package' in joined or 'dependencies' in joined:
+            checks.append('Packages & website: choose a requirements.txt covering all enabled tools, or confirm no extra Python packages are needed. Ask the author when this is unknown.')
+        if 'argument' in joined or 'input' in joined or 'parameter' in joined:
+            checks.append('Tool inputs: paste a known working command, then map each value to an input, a fixed argument or a download. Function fields must match the named parameters.')
+        if 'selection' in joined or 'select_script_tools' in joined:
+            checks.append('Choose website tools: use the checkbox card and select a default. Tell the assistant if the candidates need to change.')
+        if 'github' in joined or 'account' in joined or 'permission' in joined:
+            checks.append('Check the selected Git account, repository/branch and group permissions in Deploy Monitor. Configure credentials in Settings; do not paste tokens into chat.')
+        if 'port' in joined:
+            checks.append('Ports & Links: review the host port and conflicts. Choose a free host port; changing the container listen port is not a repair for a host-port conflict.')
+        if not checks:
+            checks.append('Use the exact error below to identify the missing setting. If the entry or expected input/output is unclear, ask the script author for one working command, sample input and expected result.')
+        selected=[t for t in selection.get('candidates',[]) if t['id'] in selection.get('selected',[])]
+        source={k:inspection[k] for k in ('repo','branch','commit') if k in inspection}
+        changes=[
+            'Inspect the actual source and preserve working business logic. Integration failures do not by themselves prove the code is broken; change only what is missing, and document an already valid contract instead of inventing a new behavior.',
+            'Provide an explicit entry for each intended feature. For Python, offer either a documented callable function with simple named parameters or a CLI guarded by if __name__ == "__main__". For Bash, provide one documented script command with positional arguments or flags. Keep internal helpers separate from public entries.',
+            'Use arguments instead of input(), read prompts, GUI dialogs or an interactive terminal. Each invocation must complete one task, return/exit, and work on Linux without access to a developer’s desktop.',
+            'Accept uploaded input files as ordinary file-path arguments. Write generated files into the current working directory or TOOL_OUTPUT_DIR. Return JSON-compatible values; Python file outputs should return a file path or a named dictionary field containing that path. Document the exact output keys and filenames.',
+            'Provide a shared requirements.txt for Python dependencies (or explicitly document standard-library-only usage) and list any Debian system packages needed by Bash. Do not depend on a local virtualenv, absolute workstation paths or undeclared tools.',
+            'Add a README entry table: feature name, relative entry file, function name or complete example command, input names/types/defaults, output files/return keys, dependencies and expected sample results. Do not list internal helper functions as user-facing entries.',
+        ] if script else [
+            'Inspect the actual source and preserve application behavior and existing data. Identify the real production start command, dependencies and configuration requirements in README.',
+            'Make the service runnable in a Linux container with dependencies declared in manifests, a documented listen port and a 0.0.0.0 bind address. Add or correct Dockerfile/Compose files only where the repository needs them.',
+            'Provide sample inputs or health checks and reproducible build/start instructions. Do not introduce credentials, destructive data resets, host-specific paths or privileged host access.',
+        ]
+        if 'outputs' in joined or 'download' in joined:
+            changes.append('Specifically verify the file-output contract: a command must actually create its documented result file (for example summary.json); a Python function must return the documented file-path key. A JSON statistic is not itself a downloadable filename.')
+        if 'entry' in joined or 'relative path' in joined or 'repository file' in joined or 'repository-relative' in joined:
+            changes.append('Specifically resolve entry ambiguity: identify or add a thin task-level entry, document its exact relative filename and function/command separately, and demonstrate that it works without importing an internal helper as the main program.')
+        if 'symlink' in joined or 'symbolic link' in joined:
+            changes.append('Supply a self-contained repository of regular files. Replace required symbolic links with reviewed regular source files; exclude local environments and credentials.')
+        files=[v for v in inspection.get('paths',[]) if v.endswith(('.py','.sh')) and not v.startswith(script_apps.ROOT+'/')][:20]
+        prompt=('Modify this repository so its intended features can run as non-interactive containerized services. You have access to the code repository only.\n'
+                +'Repository and inspected baseline: '+json.dumps(source,ensure_ascii=False)+'\n'
+                +'Intended features / known entry candidates (verify against the code): '+json.dumps([{k:t[k] for k in ('title','entry','mode','function') if k in t} for t in selected],ensure_ascii=False)+'\n'
+                +'Candidate source files to inspect, not an automatic list of public entries: '+json.dumps(files,ensure_ascii=False)+'\n\n'
+                +'Required repository work:\n'+'\n'.join(f'{i+1}. {v}' for i,v in enumerate(changes))+'\n\n'
+                +'Acceptance: include small non-sensitive sample inputs; run every intended entry with stdin closed from a fresh temporary working directory using absolute input paths; verify exit status, returned values and generated file contents. Document the exact command/function arguments and expected results. Also test missing/invalid inputs with clear errors. Report tests actually run, changed files and any remaining limitation. Supply the patch and README changes; never include secrets.')
+        return dict(version=2,errors=errors,checks=checks,location=location,stack=stack,prompt=redact(prompt),source=source,
+                    inspection_id=inspection.get('id',''),feature_selection_saved=selection.get('status')=='confirmed')
+
+    def record_recovery(self,session_id,issues):
+        with self.lock:
+            current=self.store.get('session',session_id)
+            recovery=self.recovery_details(current,issues)
+            current['repair_context']={k:recovery[k] for k in ('errors','checks','source')}
+            self.store.put('session',session_id,current,current['owner'])
+        self.event(session_id,'recovery','Waiting for repository changes. Give the code-fix prompt to your development AI, then push the changes and use Pull & retry.',recovery=recovery)
+
+    def pull_retry(self,core,body):
+        session=self.owned('session',body.get('session',''),core.user)
+        message=next((m for m in self.public_session(session)['messages'] if m['id']==body.get('message')),None)
+        if not message or message['kind'] not in ('recovery','handoff'): raise ValueError('Choose a repository repair card in this conversation.')
+        recovery=message.get('recovery') or self.recovery_details(session,[dict(tool='developer_handoff',error=message['text'])])
+        source=recovery['source']
+        old=next((i for i in session.get('inspections',{}).values() if all(i.get(k)==source.get(k) for k in ('repo','branch','commit'))),None)
+        if not old: raise ValueError('No inspected repository is available. Tell the assistant which repository and branch to check first.')
+        with self.lock:
+            if session['id'] in self.running: raise ValueError('Wait for the current task before pulling the source.')
+            self.running.add(session['id'])
+        try:
+            gh,context=self.github(core,old.get('stack',''),old['repo'],old.get('account',''))
+            current=context.get('config') or {}
+            if gh.repo!=old['repo'] or (current and (current.get('branch') or 'main')!=old['branch']):
+                raise ValueError('The repository or branch changed. Start a new source inspection before retrying.')
+            # Read GitHub branch HEAD; do not pull images, mutate the deployed checkout or alter its pin.
+            result=gh.inspect(old['branch'])
+            with self.lock:
+                latest=self.owned('session',session['id'],core.user)
+                previous=latest.get('retry_source',{}).get(message['id'],old['commit'])
+                if result['commit']==previous:
+                    return dict(status='unchanged',commit=result['commit'],message='No new commit found on '+old['branch']+'. Commit and push the repository changes to this branch, then use Pull & retry. No AI retry or deployment was started.')
+                id=uid()
+                item=dict(id=id,repo=gh.repo,branch=old['branch'],commit=result['commit'],stack=old.get('stack',''),account=context['account'],paths=result['paths'],script_blockers=result.get('script_blockers',[]))
+                latest['inspections'][id]=item
+                latest['retry_inspection']=id
+                self.store.put('session',latest['id'],latest,core.user['id'])
+                self.running.discard(session['id'])
+                task=self.start_chat(core,dict(session=session['id'],message='Pull & retry: I pushed repository fixes. Inspect the newly fetched source '+item['repo']+' branch '+item['branch']+' commit '+item['commit']+' using inspection '+id+'. Recheck the previous repository blockers and intended features against this commit. Prepare settings only after validation; if entry choices need review, show a selection card. Do not use the old commit or automatically deploy.'))
+                latest=self.store.get('session',session['id'])
+                latest.setdefault('retry_source',{})[message['id']]=result['commit']
+                self.store.put('session',latest['id'],latest,core.user['id'])
+                return dict(status='retry_started',commit=result['commit'],**task)
+        finally:
+            # start_chat now owns the running flag when a task was successfully queued.
+            if 'task' not in locals():
+                with self.lock: self.running.discard(session['id'])
 
     def config_input(self,body):
         cfg=self.store.config(private=True)
@@ -196,6 +315,9 @@ class Assistant:
             return [dict(id=s['id'],title=s['title'],stack=s.get('stack','')) for s in self.store.list('session',user['id'],50)]
         if path.startswith('sessions/') and method=='GET':
             return self.public_session(self.owned('session',path.split('/')[-1],user))
+        if path.startswith('script-selections/') and path.endswith('/confirm') and method=='POST':
+            return self.confirm_script_selection(core,path.split('/')[1],body)
+        if path=='recovery/pull-retry' and method=='POST': return self.pull_retry(core,body)
         if path=='chat' and method=='POST': return self.start_chat(core,body)
         if path.startswith('tasks/') and path.endswith('/cancel') and method=='POST':
             task=self.owned('task',path.split('/')[1],user)
@@ -220,6 +342,68 @@ class Assistant:
             return task
         raise ValueError('Unknown assistant endpoint')
 
+    def select_script_tools(self,core,session,args):
+        inspection=self.inspection(session,args['inspection'])
+        candidates=args.get('candidates')
+        if not isinstance(candidates,list) or not 1<=len(candidates)<=12: raise ValueError('Offer 1–12 task-level tools.')
+        gh,_=self.github(core,inspection.get('stack',''),inspection['repo'],inspection.get('account',''))
+        ids=set(); entries=[]
+        for candidate in candidates:
+            if not isinstance(candidate,dict) or set(candidate)-{'id','title','description','language','mode','entry','function'}: raise ValueError('Invalid candidate.')
+            tool=script_apps.validate_single({**{k:v for k,v in candidate.items() if k!='id'},'no_dependencies':True})
+            id=candidate.get('id','')
+            if not isinstance(id,str) or not re.fullmatch(r'[a-z][a-z0-9_-]{0,47}',id) or id in ids: raise ValueError('Candidate IDs must be unique.')
+            ids.add(id)
+            if tool['entry'] not in inspection['paths']: raise ValueError('Candidate entry is not in this source.')
+            evidence=script_apps.analyze(tool['entry'],gh.file(tool['entry'],inspection['commit']))
+            if evidence['blockers']: raise ValueError(tool['title']+': '+' '.join(evidence['blockers']))
+            if tool['mode']=='function' and not any(f['name']==tool['function'] and f['supported'] for f in evidence['functions']): raise ValueError('Choose a supported function from the inspected file.')
+            entries.append({**{k:tool[k] for k in ('title','description','language','mode','entry','function')},'id':id,
+                            'evidence':evidence['entry_evidence'] or ['Callable signature checked only; confirm this entry completes the intended task.']})
+        with self.lock:
+            current=self.store.get('session',session['id'])
+            previous=self.store.get('script_selection',current.get('script_selection',''))
+            same = previous and previous['inspection']==inspection['id'] and previous['commit']==inspection['commit'] and {script_apps.tool_identity(t) for t in previous['candidates']}=={script_apps.tool_identity(t) for t in entries}
+            if same and not args.get('reselect') and previous['status'] in ('pending','confirmed'):
+                if previous['status']=='confirmed':
+                    return dict(selection_confirmed=True,inspection=inspection['id'],selected=previous['selected'],default_tool=previous['default_tool'],candidates=previous['candidates'],message='These exact entries were already reviewed. Reuse this selection and prepare the settings; do not ask again.')
+                return dict(script_selection=previous['id'],status='awaiting_feature_selection',message='The existing selection card is still waiting for the user.')
+            if previous:
+                previous['status']='superseded'; self.store.put('script_selection',previous['id'],previous,core.user['id'])
+            review=dict(id=uid(),owner=core.user['id'],session=session['id'],inspection=inspection['id'],commit=inspection['commit'],
+                        candidates=entries,status='pending',selected=[],default_tool='',created=time.time())
+            self.store.put('script_selection',review['id'],review,core.user['id'])
+            current['script_selection']=review['id']; self.store.put('session',session['id'],current,core.user['id'])
+        self.event(session['id'],'script_selection','Choose the features to include in this website.',selection=review['id'])
+        return dict(script_selection=review['id'],status='awaiting_feature_selection',message='Stop and let the user choose tools in the selection card. This does not create or deploy anything.')
+
+    def confirm_script_selection(self,core,id,body):
+        with self.lock:
+            review=self.owned('script_selection',id,core.user)
+            session=self.owned('session',review['session'],core.user)
+            if session['id'] in self.running: raise ValueError('Wait for the assistant to finish before confirming tools.')
+            if session.get('script_selection')!=id or review['status']!='pending': raise ValueError('This selection is no longer pending. Ask the assistant to offer the tools again.')
+            selected=body.get('selected'); allowed={t['id'] for t in review['candidates']}
+            if not isinstance(selected,list) or not selected or any(not isinstance(v,str) for v in selected) or len(set(selected))!=len(selected) or not set(selected)<=allowed:
+                raise ValueError('Choose at least one available tool.')
+            if body.get('default_tool') not in selected: raise ValueError('Choose a selected tool as the default.')
+            review.update(status='confirmed',selected=selected,default_tool=body['default_tool'])
+            self.store.put('script_selection',id,review,core.user['id'])
+            names=[t['title'] for t in review['candidates'] if t['id'] in selected]
+            self.event(session['id'],'user','Selected website tools: '+', '.join(names)+'. Default: '+body['default_tool']+'. Feature selection only; creation and Deploy still require review.')
+        return dict(status='confirmed',message='Selection saved. Continue the conversation to prepare these tools.')
+
+    def require_script_selection(self,session,inspection,config):
+        current=self.store.get('session',session['id'])
+        review=self.store.get('script_selection',current.get('script_selection',''),{})
+        if review.get('status')!='confirmed' or review.get('inspection')!=inspection['id'] or review.get('commit')!=inspection['commit']:
+            raise ValueError('Call select_script_tools and wait for the user to confirm which features to include.')
+        c=script_apps.validate(config)
+        expected={script_apps.tool_identity(t) for t in review['candidates'] if t['id'] in review['selected']}
+        actual={script_apps.tool_identity(t) for t in c['tools'] if t['enabled']}
+        if actual!=expected or len(c['tools'])!=len(expected) or c['default_tool']!=review['default_tool']:
+            raise ValueError('The tool entries must exactly match the user-confirmed selection and default. Ask for a new selection to change them.')
+
     def script_source(self, core, inspection, config):
         if inspection.get('script_blockers'): raise ValueError(' '.join(inspection['script_blockers']))
         gh,context=self.github(core,inspection.get('stack',''),inspection['repo'],inspection.get('account',''))
@@ -229,21 +413,25 @@ class Assistant:
         if current.get('run_directory') not in (None,'','.'):
             raise ValueError('Script setup uses repository-root paths. Use a dedicated Deployment with run directory set to .')
         c=script_apps.validate(config)
-        if c['entry'] not in inspection['paths']: raise ValueError('The selected script is not in the inspected repository.')
-        evidence=script_apps.analyze(c['entry'],gh.file(c['entry'],inspection['commit']))
-        if evidence['blockers']: raise ValueError(' '.join(evidence['blockers'])+' '+script_apps.AUTHOR_HELP)
-        if c['mode']=='function':
-            function=next((f for f in evidence['functions'] if f['name']==c['function']),None)
-            if not function or not function['supported']: raise ValueError('Choose a supported, undecorated Python function with simple parameters. '+script_apps.AUTHOR_HELP)
-            supplied={f['name'] for f in c['inputs']}
-            expected={f['name'] for f in function['inputs']}
-            required={f['name'] for f in function['inputs'] if f['required']}
-            if supplied-expected or required-supplied: raise ValueError('The input fields must match the selected function parameters.')
+        warnings=[]
+        for tool in c['tools']:
+            if not tool['enabled']: continue
+            if tool['entry'] not in inspection['paths']: raise ValueError('The selected script is not in the inspected repository: '+tool['entry'])
+            evidence=script_apps.analyze(tool['entry'],gh.file(tool['entry'],inspection['commit']))
+            if evidence['blockers']: raise ValueError(tool['title']+': '+' '.join(evidence['blockers'])+' '+script_apps.AUTHOR_HELP)
+            warnings.extend(evidence['warnings'])
+            if tool['mode']=='function':
+                function=next((f for f in evidence['functions'] if f['name']==tool['function']),None)
+                if not function or not function['supported']: raise ValueError('Choose a supported, undecorated Python function with simple parameters. '+script_apps.AUTHOR_HELP)
+                supplied={f['name'] for f in tool['inputs']}
+                expected={f['name'] for f in function['inputs']}
+                required={f['name'] for f in function['inputs'] if f['required']}
+                if supplied-expected or required-supplied: raise ValueError(tool['title']+': The input fields must match the selected function parameters.')
         if c['requirements'] and c['requirements'] not in inspection['paths']: raise ValueError('The requirements file is not in the inspected repository.')
         c['source_ignore']=gh.file('.dockerignore',inspection['commit']) if '.dockerignore' in inspection['paths'] else ''
         result=script_apps.generate(c,inspection['commit'])
         validate_files(result['files'])
-        return result | {'warnings':evidence['warnings']}
+        return result | {'warnings':list(dict.fromkeys(warnings))}
 
     def script_request(self,core,operation,body):
         if operation=='command': return script_apps.parse_command(body.get('command',''))
@@ -346,9 +534,13 @@ class Assistant:
             messages=[dict(role='user' if m['kind']=='user' else 'assistant',text=m['text']) for m in s['messages'] if m['kind'] in ('user','assistant')][-12:]
             if debug_text: messages.append(dict(role='user',text=debug_text))
             recent=[dict(id=x['id'],kind=x['kind'],status=x['status'],summary=x['summary'],result=x.get('result',{}).get('message'),error=(x.get('error') or '')[-500:]) for x in self.store.list('action',core.user['id']) if x['session']==session][:6]
-            system=SYSTEM+'\nSelected deployment ID: '+s.get('stack','(none)')+'\nLatest action states: '+json.dumps(recent)
+            selection=self.store.get('script_selection',s.get('script_selection',''),{})
+            selection_state={k:selection[k] for k in ('id','inspection','status','candidates','selected','default_tool') if k in selection}
+            selection_state['source']=s.get('inspections',{}).get(selection.get('inspection'),{})
+            retry_source=s.get('inspections',{}).get(s.get('retry_inspection'),{})
+            system=SYSTEM+'\nUser-requested latest retry source (use this inspection instead of older selections): '+json.dumps(retry_source)+'\nScript selection state: '+json.dumps(selection_state)+'\nLast repair context (historical evidence, check before retrying): '+json.dumps(s.get('repair_context',{}))+'\nSelected deployment ID: '+s.get('stack','(none)')+'\nLatest action states: '+json.dumps(recent)
             history=providers.initial_history(cfg['provider'],system,messages)
-            failures=0
+            failures=0; issues=[]
             for step in range(cfg['max_calls']):
                 if self.store.get('task',task['id']).get('cancel'): task['status']='cancelled'; break
                 # Recheck identity/account status on every turn; don't persist bearer tokens.
@@ -378,13 +570,14 @@ class Assistant:
                         result=self.run_tool(core,s,c['name'],args)
                     except (ValueError,PermissionError,KeyError,TypeError) as e:
                         failures+=1; result={'error':redact(str(e))}
+                        issues.append(dict(tool=c['name'],error=result['error']))
                         self.event(session,'progress',result['error'])
                     results.append((c,result))
                 providers.append_results(cfg['provider'],history,results)
-                if any(isinstance(r,dict) and (r.get('action_id') or r.get('draft_id') or r.get('port_review')) for _,r in results):
+                if any(isinstance(r,dict) and (r.get('action_id') or r.get('draft_id') or r.get('port_review') or r.get('script_selection')) for _,r in results):
                     task['status']='needs_input'; break
                 if failures>cfg['debug_attempts']:
-                    self.event(session,'assistant','The automatic repair limit was reached. Review the retained draft and logs, or copy the deployment prompt for your development AI.')
+                    self.record_recovery(session,issues)
                     task['status']='needs_input'; break
             else: task['status']='needs_input'
         except Exception as e:
@@ -414,6 +607,9 @@ class Assistant:
         return {'action_id':a['id'],'status':'awaiting_human_confirmation','summary':summary}
 
     def run_tool(self,core,s,name,a):
+        retry=self.store.get('session',s['id'],{}).get('retry_inspection')
+        if retry and name in ('create_deployment','prepare_files','prepare_script_app','select_script_tools') and a.get('inspection')!=retry:
+            raise ValueError('Use the latest source inspection from Pull & retry, not the earlier commit.')
         if name=='list_owner_groups':
             return [dict(id=resource_id(g),name=g['name']) for g in core.access('status')['groups'] if 'Stack' in g.get('create',[])]
         if name=='list_servers':
@@ -461,8 +657,11 @@ class Assistant:
                 elif accounts: return {'needs_input':'Choose a GitHub account before inspecting this repository.','accounts':[r['username'] for r in accounts]}
             gh,context=self.github(core,a.get('stack',''),a.get('repo',''),account)
             branch=a.get('branch') or (context.get('config') or {}).get('branch') or 'main'
-            result=gh.inspect(branch); id=uid()
-            item=dict(id=id,repo=gh.repo,branch=branch,commit=result['commit'],stack=a.get('stack',''),account=context['account'],paths=result['paths'])
+            result=gh.inspect(branch)
+            existing=self.store.get('session',s['id']).get('inspections',{}).values()
+            matched=next((v for v in reversed(list(existing)) if all(v.get(k)==value for k,value in dict(repo=gh.repo,branch=branch,commit=result['commit'],stack=a.get('stack',''),account=context['account']).items())),None)
+            id=matched['id'] if matched else uid()
+            item=dict(id=id,repo=gh.repo,branch=branch,commit=result['commit'],stack=a.get('stack',''),account=context['account'],paths=result['paths'],script_blockers=result.get('script_blockers',[]))
             with self.lock:
                 current=self.store.get('session',s['id']); current['inspections'][id]=item
                 self.store.put('session',s['id'],current,core.user['id'])
@@ -473,6 +672,8 @@ class Assistant:
             if path not in i['paths']: raise ValueError('File was not in the inspected tree')
             gh,_=self.github(core,i['stack'],i['repo'],i['account'])
             return dict(path=path,contents=redact(gh.file(path,i['commit']))[:20000])
+        if name=='select_script_tools':
+            return self.select_script_tools(core,s,a)
         if name in ('analyze_script','prepare_script_app'):
             i=self.inspection(s,a['inspection'])
             if name=='analyze_script':
@@ -480,6 +681,7 @@ class Assistant:
                 if entry not in i['paths']: raise ValueError('Script is not in the inspected source.')
                 gh,_=self.github(core,i.get('stack',''),i['repo'],i['account'])
                 return script_apps.analyze(entry,gh.file(entry,i['commit']))
+            self.require_script_selection(s,i,a['script_config'])
             result=self.script_source(core,i,a['script_config'])
             return self.run_tool(core,s,'prepare_files',dict(stack=a['stack'],inspection=a['inspection'],compose_path=result['compose_path'],
                 files=result['files'],summary='Prepare Script Web App: '+result['config']['title']+'. Original scripts are unchanged. Save settings, then Deploy.'))
@@ -487,6 +689,9 @@ class Assistant:
             i=self.inspection(s,a['inspection']); stack=core.api('read','GetStack',{'stack':a['stack']})
             if repo_name(stack['config']['repo'])!=i['repo'] or (stack['config'].get('branch') or 'main')!=i['branch']: raise ValueError('Inspected source does not match this deployment')
             if any(f.get('path','').startswith(script_apps.ROOT+'/') for f in a['files']):
+                setup=next((f for f in a['files'] if f.get('path')==script_apps.SETUP),None)
+                if not setup: raise ValueError('Prepare the complete script settings bundle.')
+                self.require_script_selection(s,i,json.loads(setup['contents']))
                 target=stack['config']
                 if target.get('run_directory') not in (None,'','.') or target.get('files_on_host') or target.get('linked_repo') or target.get('swarm_id') or target.get('git_provider')!='github.com':
                     raise ValueError('Script Web App requires a direct GitHub deployment with run directory .; choose a separate Deployment for this tool.')
@@ -510,6 +715,7 @@ class Assistant:
             i=self.inspection(s,a['inspection'])
             if a.get('deployment_type')=='script_web':
                 if a.get('run_directory','.') not in ('','.'): raise ValueError('Script paths are relative to the repository root.')
+                self.require_script_selection(s,i,a.get('script_config'))
                 result=self.script_source(core,i,a.get('script_config'))
                 a=a | dict(files=result['files'],compose_path=result['compose_path'],run_directory='.')
             elif a.get('deployment_type','application')!='application': raise ValueError('Unsupported deployment type.')
@@ -520,7 +726,10 @@ class Assistant:
                 groups=[g for g in status['groups'] if 'Stack' in g.get('create',[])]
                 if not owner and len(groups)==1: owner=resource_id(groups[0])
                 if not any(resource_id(g)==owner for g in groups): return {'needs_input':'Select an owner group where you may create deployments.','groups':[dict(id=resource_id(g),name=g['name']) for g in groups]}
-            if a['files']: validate_files(a['files'])
+            if a['files']:
+                setup=next((f for f in a['files'] if f.get('path')==script_apps.SETUP),None)
+                if setup: self.require_script_selection(s,i,json.loads(setup['contents']))
+                validate_files(a['files'])
             directory=a.get('run_directory','.') or '.'
             if directory!='.': safe_path(directory)
             compose=safe_path(a['compose_path'])
@@ -553,7 +762,8 @@ class Assistant:
                     return {'port_review':True,'needs_input':'Port conflict: ask the user to choose another host port.',**report}
             return self.action(core,s,'operation',p,stack['name'],('First deploy ' if first else a['operation'].capitalize()+' ')+stack['name'],fingerprint(stack['config']))
         if name=='developer_handoff':
-            self.event(s['id'],'handoff',redact(a['prompt']))
+            details=self.recovery_details(self.store.get('session',s['id']),[dict(tool='developer_handoff',error='Repository changes requested by source analysis.')])
+            self.event(s['id'],'handoff',redact(a['prompt']),recovery={**details,'prompt':redact(a['prompt'])})
             return {'status':'handoff_saved'}
         raise ValueError('Unsupported tool')
 

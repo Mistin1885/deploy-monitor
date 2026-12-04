@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import { Button, Code, Group, Modal, Select, Stack, Text, TextInput, Alert, Badge } from '@mantine/core';
 import { MonacoEditor, languageFromPath } from 'mogh_ui';
+import { readScript, ScriptSummary } from '@/resources/stack/script-setup';
 import SourceCopyButton from '@/resources/stack/source-copy-button';
 import { ai, Draft, SourceFile } from './api';
 
@@ -8,8 +9,10 @@ export function FileReview({ files, before = {} }: { files: SourceFile[]; before
   const editorId = useId().replace(/:/g, '');
   const [path, setPath] = useState(files[0]?.path || '');
   const file = files.find(f => f.path === path) || files[0];
+  const script = readScript(files);
   if (!file) return null;
   return <Stack gap="sm">
+    {script && <ScriptSummary config={script} />}
     <Select label="File" value={file.path} data={files.map(f => f.path)} onChange={v => setPath(v || '')} />
     <Group justify="space-between"><Text size="sm" ff="monospace" style={{ overflowWrap: 'anywhere' }}>{file.path}</Text><SourceCopyButton content={file.contents} label={file.path} /></Group>
     <details><summary>Current source {before[file.path] == null ? '(new file)' : ''}</summary><Code block style={{ whiteSpace: 'pre-wrap', maxHeight: 220, overflow: 'auto' }}>{before[file.path] ?? 'This file does not exist in the inspected source.'}</Code></details>

@@ -20,9 +20,9 @@ class RuntimeTests(unittest.TestCase):
     def session(self, client):
         return next(v for k,v in client.cookies.items() if k.startswith('dm_tool_'))
 
-    def queued_run(self, client, data):
+    def queued_run(self, client, data, fn_index=0):
         session='test-'+str(time.time_ns())
-        response=client.post('/gradio_api/queue/join',json={'data':data,'fn_index':0,'session_hash':session})
+        response=client.post('/gradio_api/queue/join',json={'data':data,'fn_index':fn_index,'session_hash':session})
         self.assertEqual(response.status_code,200,response.text)
         with client.stream('GET','/gradio_api/queue/data?session_hash='+session) as stream:
             for line in stream.iter_lines():
@@ -33,7 +33,7 @@ class RuntimeTests(unittest.TestCase):
                         return message['output']['data']
         self.fail('The Gradio queue did not complete the job.')
 
-    def load(self, language='python', mode='command', timeout=5):
+    def load(self, language='python', mode='command', timeout=5, multi=False):
         self.temp=tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         root=Path(self.temp.name); work=root/'jobs'; source=root/'source'; source.mkdir(); work.mkdir()
@@ -44,6 +44,17 @@ class RuntimeTests(unittest.TestCase):
                  function='report' if mode=='function' else '', args=[] if mode=='function' else ['hello','out.txt'],
                  inputs=[dict(name='text',label='Text',kind='text',required=True,**({} if mode=='function' else {'argument':0}))],
                  outputs=[dict(label='Report',**({'key':'report'} if mode=='function' else {'path':'out.txt','argument':1}))], timeout=timeout)
+        if multi:
+            cfg=script_apps.validate(cfg)
+            cmd=cfg['tools'][0]
+            cmd['title']='Python command'
+            bash={**cmd,'id':'bash','title':'Bash command','language':'bash','entry':'task.sh'}
+            function={**cmd,'id':'function','title':'Python function','mode':'function','function':'report','args':[],
+                      'inputs':[dict(name='text',label='Text',kind='text',required=True)], 'outputs':[dict(label='Report',key='report')]}
+            hidden={**cmd,'id':'hidden','title':'Disabled tool','enabled':False,'entry':'hidden.py'}
+            cfg.update(tools=[cmd,bash,function,hidden],default_tool='bash')
+            (source/'task.sh').write_text('printf "%s" "$1" > "$2"\nprintf "Bash finished"\n')
+            (source/'hidden.py').write_text('raise RuntimeError("disabled tool ran")')
         bundle=script_apps.generate(cfg,'0'*40)
         for f in bundle['files']:
             destination=source/f['path']; destination.parent.mkdir(parents=True,exist_ok=True); destination.write_text(f['contents'])
@@ -79,7 +90,7 @@ class RuntimeTests(unittest.TestCase):
     def test_upload_ownership(self):
         from fastapi.testclient import TestClient
         module,source,work=self.load()
-        module.CONFIG['inputs'][0]['kind']='file'
+        module.CONFIG['tools'][0]['inputs'][0]['kind']='file'
         with TestClient(module.create_app(),client=('127.0.0.1',50000)) as client:
             client.get('/')
             response=client.post('/gradio_api/upload',files={'files':('sample.txt',b'hello','text/plain')})
@@ -118,10 +129,52 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn('download file was not created',text)
         self.assertEqual(links,'')
 
+    def test_multiple_tools_have_fixed_callbacks_and_separate_results(self):
+        from fastapi.testclient import TestClient
+        module,_,_=self.load(multi=True)
+        with TestClient(module.create_app(),client=('172.18.0.1',50000)) as client:
+            client.get('/')
+            page=client.get('/config').json()
+            selector=next(c for c in page['components'] if c['type']=='dropdown' and c['props']['label']=='Tool')
+            self.assertEqual(selector['props']['value'],'bash')
+            self.assertEqual([v[1] for v in selector['props']['choices']],['main','bash','function'])
+            runs=[d for d in page['dependencies'] if d.get('queue')]
+            self.assertEqual(len(runs),3)
+            self.assertEqual(len({tuple(d['outputs']) for d in runs}),3)
+            urls=[]
+            for index,title,expected in [(0,'Python command','FIRST'),(1,'Bash command','second'),(2,'Python function','THIRD')]:
+                result=self.queued_run(client,[['first','second','third'][index]],index)
+                self.assertIn(title,result[0]); self.assertIn('Completed successfully',result[0])
+                url=re.search(r'href="([^"]+)"',result[1]).group(1); urls.append(url)
+                self.assertEqual(client.get(url).text,expected)
+            self.assertEqual(len(set(urls)),3)
+            sid=self.session(client)
+            self.assertEqual(module.execute(['x'],sid,'hidden')[0],'This tool is not available.')
+            self.assertEqual(module.execute(['x'],sid,'report')[0],'This tool is not available.')
+            self.assertIn('do not match',module.execute([],sid,'main')[0])
+            client.cookies.clear()
+            for url in urls: self.assertEqual(client.get(url).status_code,404)
+
+    def test_global_concurrency_is_shared_between_tools(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import threading
+        module,_,_=self.load(multi=True)
+        active=0; maximum=0; lock=threading.Lock()
+        def job(values,sid,tool):
+            nonlocal active,maximum
+            with lock: active+=1; maximum=max(maximum,active)
+            time.sleep(.03)
+            with lock: active-=1
+            return tool['id'],''
+        with patch.object(module,'execute_job',side_effect=job), ThreadPoolExecutor(max_workers=6) as pool:
+            values=list(pool.map(lambda id: module.execute(['hello'],'test',id), ['main','bash','function']*2))
+        self.assertEqual(maximum,1)
+        self.assertEqual([v[0] for v in values],['main','bash','function']*2)
+
     def test_zero_input_callback(self):
         from fastapi.testclient import TestClient
         module,_,_=self.load()
-        module.CONFIG['inputs']=[]
+        module.CONFIG['tools'][0]['inputs']=[]
         with TestClient(module.create_app(),client=('127.0.0.1',50000)) as client:
             client.get('/')
             output=self.queued_run(client,[])

@@ -9,7 +9,7 @@ import { AccountSelectorConfig } from "@/components/config/account-selector";
 import { Types } from "komodo_client";
 import classes from "./workflow.module.scss";
 import { Plus } from "lucide-react";
-import ScriptSetup, { ScriptPrepared, scriptPatch } from './script-setup';
+import ScriptSetup, { ScriptPrepared, ScriptSummary, scriptPatch } from './script-setup';
 
 export default function NewDeployment({ serverId }: { serverId?: string }) {
   const [opened, setOpened] = useState(false);
@@ -72,7 +72,7 @@ export default function NewDeployment({ serverId }: { serverId?: string }) {
         <Stepper active={step} size="sm"><Stepper.Step label="Source" />{isScript && <Stepper.Step label="Tool setup" />}<Stepper.Step label="Review" /></Stepper>
         {error && <Alert color="red">{error}</Alert>}
         {step === 0 ? <>
-          <Select label="Deployment type" value={deploymentType} allowDeselect={false} data={[{value:'application',label:'Application'},{value:'script_web',label:'Script Web App'}]} onChange={v => { setDeploymentType(v!); setScript(undefined); if (v === 'script_web') setMode('Git repository'); }} description={isScript ? 'Create a website for a Python or Bash tool. Docker and Gradio files are generated for you.' : 'Deploy an existing website or service.'} />
+          <Select label="Deployment type" value={deploymentType} allowDeselect={false} data={[{value:'application',label:'Application'},{value:'script_web',label:'Script Web App'}]} onChange={v => { setDeploymentType(v!); setScript(undefined); if (v === 'script_web') setMode('Git repository'); }} description={isScript ? 'Create one website for selected Python and Bash tools. Docker and Gradio files are generated for you.' : 'Deploy an existing website or service.'} />
           {policy?.active && <Select label="Owner Group" data={ownerGroups.map(g => ({value:g._id!.$oid,label:g.name}))} value={selectedGroup} onChange={setOwnerGroup} required />}
           <TextInput label="Name" placeholder="team-website" value={name} onChange={e => setName(e.currentTarget.value)} required />
           <Stack gap={4}><Text size="sm" fw={500}>Deployment server</Text>
@@ -91,7 +91,7 @@ export default function NewDeployment({ serverId }: { serverId?: string }) {
           {policy?.active && <Text size="sm">Owner Group: {ownerGroups.find(g => g._id?.$oid === selectedGroup)?.name}</Text>}
           <Text fw={500} className={classes.wrap}>{name} · {servers?.find(s => s.id === server)?.name ?? server}</Text>
           <Text size="sm" className={classes.wrap}>{mode}: {mode === "Git repository" ? `${normalizedRepo} · ${branch} · ${isScript && script ? script.compose_path : path}` : mode === "Existing image" ? image : "Compose configured in this deployment"}</Text>
-          {isScript && script && <Stack gap="sm"><Text fw={500}>Script Web App · {script.config.title}</Text><Text size="sm">{script.config.entry}{script.config.function ? ` · ${script.config.function}` : ''}</Text><Text size="sm">{script.config.inputs.length} input fields · {script.config.outputs.length} downloads · port {script.config.port}</Text><Text size="sm">Source: {script.commit.slice(0,12)} · Pre Build Images enabled</Text><Text size="sm">Generated files are saved in the platform. The original repository is unchanged.</Text><details className={classes.details}><summary>Review generated files ({script.files.length})</summary>{script.files.map(f => <details key={f.path}><summary>{f.path}</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{f.contents}</pre></details>)}</details></Stack>}
+          {isScript && script && <Stack gap="sm"><Text fw={500}>Script Web App · {script.config.title}</Text><ScriptSummary config={script.config} /><Text size="sm">Source: {script.commit.slice(0,12)} · Pre Build Images enabled</Text><Text size="sm">Generated files are saved in the platform. The original repository is unchanged.</Text><details className={classes.details}><summary>Review generated files ({script.files.length})</summary>{script.files.map(f => <details key={f.path}><summary>{f.path}</summary><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{f.contents}</pre></details>)}</details></Stack>}
           <Text size="sm" c="dimmed">Create saves your configuration. Choose Deploy when ready, then follow progress in Updates and saved versions in History.</Text>
         </>}
         <Group justify="flex-end">

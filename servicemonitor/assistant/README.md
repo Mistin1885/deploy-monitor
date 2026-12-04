@@ -202,3 +202,60 @@ before capturing immutable IDs, even when Auto Pull is off. Already-present imag
 are not refreshed by this fallback; services with build definitions are not pulled.
 Failed image preparation/capture preserves earlier job logs and includes bounded,
 sanitized Docker stderr rather than hiding the failure behind an `image` label.
+
+
+## Multiple tools in one Script Web App
+
+Generator/schema version 3 stores `tools[]` and a `default_tool`. Each tool has a
+stable ID, display name, description, enabled flag, fixed Python function or
+Python/Bash command entry, inputs, outputs and timeout. Website title, source
+revision, requirements, system packages, port, retention and total concurrency
+are shared. Limit: 12 configured tools and at least one enabled tool. Legacy
+single-tool configurations normalize to an enabled `main` entry when edited;
+existing containers and historical images are not rewritten or redeployed.
+
+Manual setup: scan source, Add tool, paste a known working command (or explicitly
+choose a task-level function), map inputs/downloads, save the tool draft, choose
+enabled tools/default, and Prepare & review. Save/Create and Deploy remain
+separate. Scanning reads AST/text only; supported signatures do not identify main
+functions or prove runtime compatibility. “I’m not sure” offers author guidance
+and cannot silently save an arbitrary entry. A source scan does not discard
+unsaved tools. Test every enabled tool with sample data after deployment.
+
+AI setup must call `select_script_tools` before preparing script files. The
+selection card starts with no choices, requires a default from the selected set,
+and records confirmation through an authenticated, owner-scoped UI endpoint.
+Models cannot confirm this review. The server checks the inspection/commit and
+exact selected IDs/entry identities/default before generating a draft or creation
+proposal, including direct managed-file paths. Explicit reselection or changed entries supersede old choices. Reinspection of the same repository/branch/commit reuses its inspection ID, and repeated requests for the same entries retain confirmation.
+The model receives the current selection in follow-up context. The separate
+Create/Save/Deploy confirmations are still required; feature selection does not
+submit a platform job. If AI budget runs out, the selection is retained and manual
+setup is still available.
+
+Only enabled tools get fixed runtime callbacks; browsers cannot choose filenames,
+functions or arbitrary command lines. The web selector preserves each tool's own
+fields/results, and all callbacks share the same queue concurrency group plus a
+runtime semaphore. Jobs use fresh processes/directories and session-owned download
+tokens. Tools still share a container and dependency environment; incompatible
+packages, privileges or trust boundaries require separate Deployments. The
+management LAN allowlist never applies to these published services.
+
+
+When bounded automatic repair stops, the card waits for repository changes.
+**Copy code-fix prompt** hands repository-only work to the user's development AI:
+explicit task-level entries, non-interactive Linux execution, input/output and
+dependency contracts, README examples and acceptance tests. It excludes platform
+operations, settings and permissions. Observed errors and optional platform setting
+checks remain separate in the card so a configuration error does not require
+rewriting working code. Copy retains the existing HTTP-compatible fallback.
+
+After reviewing, committing and pushing the fixes, **Pull & retry** reads the
+inspected GitHub branch's latest commit. An unchanged commit produces a push/branch
+hint without starting a model task. A new commit creates a fresh pinned inspection
+and bounded AI check; old inspections cannot be used to prepare that retry. Failed
+fetches or unavailable AI budget release the conversation for retry. This action
+never mutates the deployed checkout, changes its pin or starts a deployment.
+Previous feature choices remain context; changed sources require renewed validation
+and normal feature/file/action reviews. Minimal error/source context is retained,
+not raw failed arguments or credentials. Older repair cards are upgraded on read.

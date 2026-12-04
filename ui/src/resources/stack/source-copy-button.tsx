@@ -5,7 +5,7 @@ import { useState } from "react";
 
 // LAN HTTP does not expose navigator.clipboard. Keep a user-gesture fallback
 // and an explicit manual-copy option instead of claiming that copying succeeded.
-export default function SourceCopyButton({ content, label }: { content: string; label: string }) {
+export default function SourceCopyButton({ content, label, text }: { content: string; label: string; text?: string }) {
   const [copied, setCopied] = useState<string | null>(null);
   const [manual, setManual] = useState(false);
   const copy = async () => {
@@ -32,7 +32,7 @@ export default function SourceCopyButton({ content, label }: { content: string; 
     } else setManual(true);
   };
   return <>
-    <Tooltip label={`Copy ${label}`} withArrow><ActionIcon size="lg" variant="default" aria-label={`Copy ${label}`} onClick={copy}>{copied === content ? <Check size={18} /> : <Copy size={18} />}</ActionIcon></Tooltip>
+    {text ? <Button variant="default" leftSection={copied === content ? <Check size={16} /> : <Copy size={16} />} onClick={copy}>{copied === content ? 'Copied' : text}</Button> : <Tooltip label={`Copy ${label}`} withArrow><ActionIcon size="lg" variant="default" aria-label={`Copy ${label}`} onClick={copy}>{copied === content ? <Check size={18} /> : <Copy size={18} />}</ActionIcon></Tooltip>}
     <Modal opened={manual} onClose={() => setManual(false)} title="Copy file contents">
       <Stack><Text size="sm">This browser could not copy automatically. Select the text below and press Ctrl+C (or Cmd+C).</Text><Textarea aria-label="File contents to copy" value={content} readOnly autosize minRows={8} maxRows={16} onFocus={e => e.currentTarget.select()} /><Group justify="end"><Button variant="default" onClick={() => setManual(false)}>Close</Button></Group></Stack>
     </Modal>

@@ -13,6 +13,8 @@ import DraftCard from './files';
 import ActionCard from './actions';
 import PortSuggestions from './ports';
 import AssistantMessage from './message';
+import RecoveryCard from './recovery';
+import ScriptSelectionCard from './script-selection';
 import classes from './panel.module.scss';
 
 export default function AssistantPanel() {
@@ -88,7 +90,9 @@ export default function AssistantPanel() {
           {user.admin && <NewProviderAccount type="GitProvider" defaultDomain="github.com" />}
         </Stack>}
         {session.data?.messages.map(m => <div key={m.id} className={m.kind === 'user' ? classes.userMessage : classes.message}>
-          {m.kind === 'ports' && m.report ? <PortSuggestions report={m.report} stack={m.stack || ''} session={sessionId!} refresh={refresh} /> :
+          {['recovery', 'handoff'].includes(m.kind) && m.recovery ? <RecoveryCard recovery={m.recovery} busy={!!running || sending || disabled} session={sessionId!} message={m.id} refresh={refresh} /> :
+           m.kind === 'script_selection' ? (() => { const r = session.data.script_selections?.find(r => r.id === m.selection); return r && <ScriptSelectionCard review={r} busy={!!running || sending} refresh={refresh} continueChat={send} />; })() :
+           m.kind === 'ports' && m.report ? <PortSuggestions report={m.report} stack={m.stack || ''} session={sessionId!} refresh={refresh} /> :
            m.kind === 'assistant' ? <AssistantMessage text={m.text} /> :
            m.kind === 'action' ? (() => { const a = session.data.actions.find(a => a.id === m.action); return a && <ActionCard action={a} refresh={refresh} busy={!!running} />; })() :
            m.kind === 'draft' ? (() => { const d = session.data.drafts.find(d => d.id === m.draft); return d && <DraftCard draft={d} refresh={refresh} />; })() :

@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 ROOT = '.deploy-monitor/script'
 SETUP = ROOT + '/setup.json'
 COMPOSE = ROOT + '/compose.yaml'
-VERSION = 2
+VERSION = 3
 GRADIO_VERSION = '6.33.0'
 TEMPLATES = Path(__file__).with_name('script_templates')
 AUTHOR_HELP = ('Please provide one working command or function name, a sample input, the expected result, '
@@ -18,7 +18,7 @@ AUTHOR_HELP = ('Please provide one working command or function name, a sample in
                'instead of paths on your own computer. The tool will run in a Linux container.')
 
 # One contract for manual setup and model tools; defaults belong to the generator.
-SCRIPT_SCHEMA = {
+LEGACY_SCHEMA = {
     'type': 'object', 'additionalProperties': False,
     'properties': {
         'title': {'type': 'string'}, 'description': {'type': 'string'},
@@ -50,9 +50,81 @@ SCRIPT_SCHEMA = {
 }
 
 
-def path(value):
+TOOL_KEYS = ('title', 'description', 'language', 'mode', 'entry', 'function', 'args', 'inputs', 'outputs', 'timeout')
+SHARED_KEYS = ('title', 'description', 'requirements', 'no_dependencies', 'system_packages', 'port', 'concurrency', 'retention_hours')
+TOOL_SCHEMA = {
+    'type': 'object', 'additionalProperties': False,
+    'properties': {**{k: LEGACY_SCHEMA['properties'][k] for k in TOOL_KEYS},
+                   'id': {'type': 'string'}, 'enabled': {'type': 'boolean'}},
+    'required': ['id', 'title', 'language', 'mode', 'entry'],
+}
+SCRIPT_SCHEMA = {
+    'type': 'object', 'additionalProperties': False,
+    'properties': {**{k: LEGACY_SCHEMA['properties'][k] for k in SHARED_KEYS},
+                   'tools': {'type': 'array', 'items': TOOL_SCHEMA, 'minItems': 1, 'maxItems': 12},
+                   'default_tool': {'type': 'string'}},
+    'required': ['title', 'tools', 'default_tool'],
+}
+
+
+TOOL_SCHEMA['properties']['entry']['description'] = 'Exact repository-relative .py or .sh file from the confirmed selection, e.g. text_report.py. Never append :function or a command.'
+TOOL_SCHEMA['properties']['function']['description'] = 'Exact confirmed function name for mode=function. Empty or omitted for commands.'
+TOOL_SCHEMA['properties']['args']['description'] = 'Command arguments only, excluding python/bash and the entry filename. Input/output mappings use zero-based positions in this array. Empty for functions.'
+TOOL_SCHEMA['properties']['inputs']['items']['properties']['argument']['description'] = 'For command mode only: zero-based position in args to replace with this input.'
+TOOL_SCHEMA['properties']['outputs']['description'] = 'Only file downloads, not JSON/text fields. For command mode each output MUST include path (job-relative filename); argument optionally maps its zero-based args position. For function mode use key for the returned file-path field, omit path and argument. Simple return values are displayed automatically.'
+SCRIPT_SCHEMA['properties']['requirements']['description'] = 'One repository-relative pip requirements .txt file shared by all tools, or empty plus no_dependencies=true if none are needed.'
+
+
+def tool_identity(tool):
+    return tuple(tool.get(k, '') for k in ('id', 'language', 'mode', 'entry', 'function'))
+
+
+def validate(config):
+    """Normalize legacy single-tool settings without changing running containers."""
+    if not isinstance(config, dict): raise ValueError('Script settings must be an object.')
+    if 'tools' not in config:
+        old = validate_single(config)
+        config = {**{k: old[k] for k in SHARED_KEYS if k in old},
+                  **{k: old[k] for k in ('source_ignore', 'source_commit') if k in old},
+                  'tools': [{**{k: old[k] for k in TOOL_KEYS}, 'id': 'main', 'enabled': True}],
+                  'default_tool': 'main'}
+    unknown = set(config) - set(SCRIPT_SCHEMA['properties']) - {'schema_version', 'generator_version', 'source_commit', 'source_ignore'}
+    if unknown: raise ValueError('Unknown script setting: ' + ', '.join(sorted(unknown)))
+    tools = config.get('tools')
+    if not isinstance(tools, list) or not 1 <= len(tools) <= 12:
+        raise ValueError('Add between 1 and 12 tools to this website.')
+    normalized, ids, titles = [], set(), set()
+    shared = {k: v for k, v in config.items() if k not in ('tools', 'default_tool')}
+    for tool in tools:
+        if not isinstance(tool, dict) or set(tool) - set(TOOL_SCHEMA['properties']) or any(k not in tool for k in TOOL_SCHEMA['required']): raise ValueError('Invalid tool settings.')
+        id = tool.get('id', '')
+        if not isinstance(id, str) or not re.fullmatch(r'[a-z][a-z0-9_-]{0,47}', id) or id in ids:
+            raise ValueError('Tool IDs must be unique lowercase identifiers.')
+        if type(tool.get('enabled', True)) is not bool: raise ValueError('Invalid tool enabled setting.')
+        try:
+            single = validate_single({**shared, **{k: v for k, v in tool.items() if k in TOOL_KEYS}})
+        except ValueError as error:
+            raise ValueError(f'Tool {id}: {error}') from None
+        title = single['title'].strip().casefold()
+        if title in titles: raise ValueError('Give each tool a different display name.')
+        ids.add(id); titles.add(title)
+        normalized.append({**{k: single[k] for k in TOOL_KEYS}, 'id': id, 'enabled': tool.get('enabled', True)})
+    enabled = [t['id'] for t in normalized if t['enabled']]
+    if not enabled: raise ValueError('Enable at least one tool.')
+    if config.get('default_tool') not in enabled: raise ValueError('Choose an enabled tool as the website default.')
+    # Validate website fields independently of per-tool titles and time limits.
+    website = validate_single({**shared, **{k: normalized[0][k] for k in TOOL_KEYS if k not in ('title', 'description')}})
+    c = {k: website[k] for k in (*SHARED_KEYS, 'source_ignore', 'schema_version', 'generator_version') if k in website}
+    if 'source_commit' in config: c['source_commit'] = config['source_commit']
+    c.update(tools=normalized, default_tool=config['default_tool'])
+    # The generated Compose label also contains the settings; keep within managed-file limits.
+    if len(json.dumps(c, ensure_ascii=False, indent=2, sort_keys=True).encode()) > 20000: raise ValueError('Tool settings are too large. Split these tools into separate Deployments.')
+    return c
+
+
+def path(value, label='Repository file'):
     if not isinstance(value, str) or not re.fullmatch(r'[A-Za-z0-9_./-]{1,240}', value):
-        raise ValueError('Choose a repository file using a relative path without spaces.')
+        raise ValueError(label + ': provide a repository-relative path using letters, numbers, _, -, / and . only (no spaces).')
     if value.startswith(('/', '-')) or any(p in ('', '.', '..', '.git') for p in value.split('/')):
         raise ValueError('The file must stay inside this repository.')
     return value
@@ -87,12 +159,13 @@ def analyze(entry, contents):
     """Evidence only. A partial scan must never become a claim of compatibility."""
     path(entry)
     language = 'bash' if entry.endswith('.sh') else 'python'
-    result = dict(entry=entry, language=language, functions=[], arguments=[], blockers=[], warnings=[])
+    result = dict(entry=entry, language=language, functions=[], arguments=[], blockers=[], warnings=[], entry_evidence=[])
     if re.search(r'(?:[A-Za-z]:\\|/home/[^/]+/|/Users/[^/]+/)', contents):
         result['warnings'].append('A computer-specific path was found. Confirm the tool accepts uploaded files or repository-relative paths.')
     if language == 'bash':
         if re.search(r'(?m)^\s*(?:read\s|select\s)', contents):
             result['blockers'].append('This script reads terminal input. Ask its author to accept command-line arguments instead.')
+        result['entry_evidence'].append('Bash script: confirm a documented working command with its author.')
         result['warnings'].append('Bash arguments cannot be inferred reliably. Paste a working command and confirm what each value means.')
         return result
     try:
@@ -100,6 +173,11 @@ def analyze(entry, contents):
     except SyntaxError as error:
         result['blockers'].append(f'Python syntax could not be read at line {error.lineno}. Ask the author to check this file.')
         return result
+    if any(isinstance(n, ast.If) and isinstance(n.test, ast.Compare) and
+           isinstance(n.test.left, ast.Name) and n.test.left.id == '__name__' and
+           any(isinstance(v, ast.Constant) and v.value == '__main__' for v in n.test.comparators) for n in tree.body):
+        result['entry_evidence'].append('Contains a Python __main__ entry guard; confirm the working command.')
+    result['warnings'].append('Callable functions may be internal helpers. Only expose an entry that completes a whole task; a supported signature does not prove it is the main entry.')
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'input':
             result['blockers'].append(f'Line {node.lineno} uses input(). Ask the author to accept function or command-line arguments.')
@@ -141,14 +219,16 @@ def analyze(entry, contents):
     return result
 
 
-def validate(config):
+def validate_single(config):
     if not isinstance(config, dict): raise ValueError('Script settings must be an object.')
-    unknown = set(config) - set(SCRIPT_SCHEMA['properties']) - {'schema_version', 'generator_version', 'source_commit', 'source_ignore'}
+    unknown = set(config) - set(LEGACY_SCHEMA['properties']) - {'schema_version', 'generator_version', 'source_commit', 'source_ignore'}
     if unknown: raise ValueError('Unknown script setting: ' + ', '.join(sorted(unknown)))
     c = copy.deepcopy(config)
     c['schema_version'] = VERSION
     c['generator_version'] = VERSION
     c.setdefault('source_ignore', '')
+    c.setdefault('no_dependencies', False)
+    if type(c['no_dependencies']) is not bool: raise ValueError('Invalid no-extra-packages setting.')
     if not isinstance(c['source_ignore'], str) or len(c['source_ignore']) > 12000 or '\0' in c['source_ignore']:
         raise ValueError('The repository .dockerignore is too large or invalid for managed script setup.')
     for key, default in [('description', ''), ('function', ''), ('requirements', ''), ('args', []), ('inputs', []), ('outputs', []), ('system_packages', [])]:
@@ -158,7 +238,7 @@ def validate(config):
     if not c['title'].strip(): raise ValueError('Give this tool a name.')
     if c.get('language') not in ('python', 'bash') or c.get('mode') not in ('command', 'function'):
         raise ValueError('Choose a Python function, Python command or Bash command.')
-    path(c.get('entry'))
+    path(c.get('entry'), 'entry')
     if c['entry'].startswith(ROOT + '/') or not c['entry'].endswith('.py' if c['language'] == 'python' else '.sh'):
         raise ValueError('Choose an original .py or .sh script in this repository.')
     if c['mode'] == 'function':
@@ -174,7 +254,7 @@ def validate(config):
     if c['mode'] == 'function' and c['args']: raise ValueError('Function calls do not use command arguments.')
     indexes, names = set(), set()
     for f in c['inputs']:
-        if not isinstance(f, dict) or set(f) - set(SCRIPT_SCHEMA['properties']['inputs']['items']['properties']): raise ValueError('Invalid input field.')
+        if not isinstance(f, dict) or set(f) - set(LEGACY_SCHEMA['properties']['inputs']['items']['properties']): raise ValueError('Invalid input field.')
         if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}', f.get('name', '')) or f['name'] in names: raise ValueError('Input names must be unique identifiers.')
         names.add(f['name'])
         if f.get('kind') not in ('text', 'number', 'integer', 'boolean', 'choice', 'file'): raise ValueError('Unsupported input type.')
@@ -200,7 +280,7 @@ def validate(config):
         if not isinstance(o, dict) or set(o) - {'label', 'path', 'argument', 'key'}: raise ValueError('Invalid output setting.')
         if not isinstance(o.get('label'), str) or not 1 <= len(o['label']) <= 100: raise ValueError('Give every download a short label.')
         if c['mode'] == 'command':
-            path(o.get('path'))
+            path(o.get('path'), 'outputs[].path (required for command downloads, e.g. summary.json)')
             if 'argument' in o:
                 index = number(o['argument'], 0, len(c['args']) - 1, 'Output argument')
                 if index in indexes: raise ValueError('Each argument may have only one input or output mapping.')
@@ -209,7 +289,7 @@ def validate(config):
             if 'argument' in o or 'path' in o: raise ValueError('Function downloads use a return key, not a command path.')
             if not isinstance(o.get('key', ''), str) or len(o.get('key', '')) > 100: raise ValueError('Choose a result key, or leave blank for a returned file path.')
     if c['requirements']:
-        path(c['requirements'])
+        path(c['requirements'], 'requirements')
         if not c['requirements'].endswith('.txt'): raise ValueError('Choose a pip requirements .txt file. Other dependency formats require an author-provided requirements file for this version.')
     elif c.get('no_dependencies') is not True:
         raise ValueError('Choose a requirements file, or confirm that no extra Python packages are needed. Ask the author if unsure.')
@@ -222,7 +302,7 @@ def validate(config):
 def generate(config, source_commit=''):
     c = validate(config)
     c['source_commit'] = source_commit
-    setup = json.dumps(c, ensure_ascii=False, indent=2)
+    setup = json.dumps(c, ensure_ascii=False, indent=2, sort_keys=True)
     digest = hashlib.sha256(setup.encode()).hexdigest()
     files = [{'path': SETUP, 'contents': setup}]
     for name in ('app.py', 'worker.py', 'style.css'):
@@ -254,7 +334,7 @@ CMD ["/opt/web/bin/python", "/app/{ROOT}/app.py"]
         'cap_drop': ['ALL'], 'security_opt': ['no-new-privileges:true'], 'pids_limit': 128,
         'mem_limit': '1g', 'cpus': 1,
         'labels': {'deploy-monitor.script.generator': str(VERSION), 'deploy-monitor.script.sha256': digest,
-                   'deploy-monitor.script.setup': json.dumps(c, ensure_ascii=False)},
+                   'deploy-monitor.script.setup': json.dumps(c, ensure_ascii=False, sort_keys=True)},
     }}}
     # JSON is valid YAML and avoids injection/interpolation in generated fields.
     files.append({'path': COMPOSE, 'contents': json.dumps(compose, ensure_ascii=False, indent=2).replace('$', '$$')})
