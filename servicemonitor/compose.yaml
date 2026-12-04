@@ -110,6 +110,9 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
+      LANGSMITH_TRACING: "false"
+      LANGCHAIN_TRACING_V2: "false"
+      LANGGRAPH_STRICT_MSGPACK: "true"
       CORE_URL: http://core:9120
       ASSISTANT_BRIDGE_TOKEN: ${ASSISTANT_BRIDGE_TOKEN:?Run prepare first}
       ASSISTANT_SECRET_KEY: ${ASSISTANT_SECRET_KEY:?Run prepare first}

@@ -16,7 +16,7 @@ COPY servicemonitor/assistant ./
 RUN python -m unittest discover -s tests -p 'test_*.py'
 RUN useradd --uid 10001 --create-home assistant && mkdir /data && chown assistant:assistant /data
 USER assistant
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 LANGSMITH_TRACING=false LANGCHAIN_TRACING_V2=false LANGGRAPH_STRICT_MSGPACK=true
 ARG SOURCE_REVISION=unknown
 LABEL org.opencontainers.image.source="https://github.com/Mistin1885/deploy-monitor"
 LABEL org.opencontainers.image.revision=$SOURCE_REVISION

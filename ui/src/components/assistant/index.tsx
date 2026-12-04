@@ -80,6 +80,13 @@ export default function AssistantPanel() {
       <Stack p="sm" gap="xs" className={classes.context}>
         <Group wrap="nowrap" gap="xs"><Select aria-label="Conversation" placeholder="New conversation" value={sessionId} data={(sessions.data || []).map(s => ({ value: s.id, label: s.title }))} onChange={v => { setSessionId(v); setError(''); }} style={{ flex: 1, minWidth: 0 }} searchable /><ActionIcon variant="default" style={{ flexShrink: 0 }} aria-label="New conversation" onClick={() => { setSessionId(null); setStackId(current || null); setInput(''); setError(''); }}><Plus size={18} /></ActionIcon></Group>
         {sessionId ? <Text size="sm">{selectedName ? `Deployment: ${selectedName}` : 'No deployment selected'}</Text> : <Select label="Deployment context" placeholder="New deployment / no selection" searchable clearable value={stackId} onChange={setStackId} data={(deployments.data || []).map(d => ({ value: d.id, label: d.name }))} />}
+        {session.data?.workflow && <Text size="xs" role="status">{({
+          checking_context: 'Checking saved context', reasoning: 'Understanding your request', checking_tools: 'Checking source and settings',
+          waiting_features: 'Waiting for feature selection', waiting_action: 'Waiting for action review', waiting_draft: 'Waiting for file review',
+          waiting_ports: 'Waiting for port selection', waiting_repository: 'Waiting for repository changes — push fixes, then Pull & retry',
+          waiting_budget: 'Paused — check your AI allowance', waiting_limit: 'Paused at the step limit — send a message to continue',
+          review_updated: 'Review updated — check its result below; send a message to continue', completed: 'Context saved', cancelled: 'Stopped — context saved', interrupted: 'Interrupted — context saved; send a message to continue',
+        } as Record<string, string>)[session.data.workflow.phase] || 'Context saved'}</Text>}
         {current && selected !== current && <Button size="xs" variant="default" onClick={() => { setSessionId(null); setStackId(current); setInput(''); }}>New chat for this deployment</Button>}
       </Stack>
       <div className={classes.messages}>

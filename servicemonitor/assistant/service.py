@@ -108,7 +108,10 @@ class Assistant:
         # An interrupted mutation must never be retried automatically.
         for task in store.list('task',limit=1000):
             if task['status'] in ('running','queued'):
-                task.update(status='interrupted',error='Assistant restarted. Check the platform job before retrying.')
+                task.update(status='interrupted',error='Assistant restarted. Saved conversation context is retained. Check any platform job before continuing.')
+                s=store.get('session',task.get('session',''))
+                if s and s.get('workflow'):
+                    s['workflow']['phase']='interrupted'; store.put('session',s['id'],s,s['owner'])
                 store.put('task',task['id'],task,task['owner'])
         for action in store.list('action',limit=1000):
             if action['status']=='running':
@@ -125,6 +128,8 @@ class Assistant:
         with self.lock:
             s=self.store.get('session',session)
             if not s: return
+            if kind=='user' and not s.get('original_request'):
+                s['original_request']=next((m['text'] for m in s['messages'] if m['kind']=='user'),text)
             s['messages'].append(dict(id=uid(),kind=kind,text=text,at=time.time(),**data))
             s['messages']=s['messages'][-200:]
             self.store.put('session',session,s,s['owner'])
@@ -147,6 +152,11 @@ class Assistant:
             if message['kind']=='recovery' and message.get('recovery',{}).get('version',0)<2:
                 old=message.get('recovery',{})
                 message['recovery']=self.recovery_details(s,[dict(tool='repository preparation',error=e) for e in old.get('errors',[])])
+        workflow=s.get('workflow',{})
+        if workflow.get('phase')=='waiting_action':
+            reviewed=next((a for a in result['actions'] if a['id']==workflow.get('waiting',{}).get('reference')),None)
+            if reviewed and (reviewed['status']!='pending' or reviewed['expires']<time.time()):
+                result['workflow']={**workflow,'phase':'review_updated'}
         result['tasks']=[a for a in self.store.list('task',s['owner']) if a['session']==s['id']][:10]
         return result
 
@@ -528,64 +538,19 @@ class Assistant:
 
     def run_chat(self,core,task,debug_text=None):
         task['status']='running'; self.store.put('task',task['id'],task,core.user['id'])
-        session=task['session']; cfg=self.store.config(private=True)
         try:
-            s=self.owned('session',session,core.user)
-            messages=[dict(role='user' if m['kind']=='user' else 'assistant',text=m['text']) for m in s['messages'] if m['kind'] in ('user','assistant')][-12:]
-            if debug_text: messages.append(dict(role='user',text=debug_text))
-            recent=[dict(id=x['id'],kind=x['kind'],status=x['status'],summary=x['summary'],result=x.get('result',{}).get('message'),error=(x.get('error') or '')[-500:]) for x in self.store.list('action',core.user['id']) if x['session']==session][:6]
-            selection=self.store.get('script_selection',s.get('script_selection',''),{})
-            selection_state={k:selection[k] for k in ('id','inspection','status','candidates','selected','default_tool') if k in selection}
-            selection_state['source']=s.get('inspections',{}).get(selection.get('inspection'),{})
-            retry_source=s.get('inspections',{}).get(s.get('retry_inspection'),{})
-            system=SYSTEM+'\nUser-requested latest retry source (use this inspection instead of older selections): '+json.dumps(retry_source)+'\nScript selection state: '+json.dumps(selection_state)+'\nLast repair context (historical evidence, check before retrying): '+json.dumps(s.get('repair_context',{}))+'\nSelected deployment ID: '+s.get('stack','(none)')+'\nLatest action states: '+json.dumps(recent)
-            history=providers.initial_history(cfg['provider'],system,messages)
-            failures=0; issues=[]
-            for step in range(cfg['max_calls']):
-                if self.store.get('task',task['id']).get('cancel'): task['status']='cancelled'; break
-                # Recheck identity/account status on every turn; don't persist bearer tokens.
-                core=Core(core.auth)
-                if not self.store.config()['enabled']: raise ValueError('Assistant disabled by admin')
-                try: text,calls=self.model(core.user,task['id'],cfg,system,history,TOOLS)
-                except BudgetError as e:
-                    task.update(status='needs_input',error=str(e))
-                    self.event(session,'error',str(e)+' Saved results and reviews remain available; no settings changed.')
-                    break
-                if text: self.event(session,'assistant',redact(text))
-                if not calls:
-                    if not text: raise ValueError('The model returned no answer or tool call. Try a different model or increase its output limit.')
-                    task['status']='completed'; break
-                results=[]
-                for c in calls[:8]:
-                    if self.store.get('task',task['id']).get('cancel'): break
-                    try:
-                        definition=next((t for t in TOOLS if t['name']==c['name']),None)
-                        if not definition or not isinstance(c['arguments'],dict): raise ValueError('Unknown tool or invalid arguments')
-                        schema=definition['parameters']; args=c['arguments']
-                        if set(args)-set(schema['properties']) or any(k not in args for k in schema['required']): raise ValueError('Tool arguments do not match the schema')
-                        for k,v in args.items():
-                            if schema['properties'][k]['type']=='string' and (not isinstance(v,str) or len(v)>64000): raise ValueError('Invalid argument '+k)
-                            if schema['properties'][k]['type']=='integer' and (not isinstance(v,int) or isinstance(v,bool)): raise ValueError('Invalid argument '+k)
-                        self.event(session,'progress',c['name'].replace('_',' ').capitalize())
-                        result=self.run_tool(core,s,c['name'],args)
-                    except (ValueError,PermissionError,KeyError,TypeError) as e:
-                        failures+=1; result={'error':redact(str(e))}
-                        issues.append(dict(tool=c['name'],error=result['error']))
-                        self.event(session,'progress',result['error'])
-                    results.append((c,result))
-                providers.append_results(cfg['provider'],history,results)
-                if any(isinstance(r,dict) and (r.get('action_id') or r.get('draft_id') or r.get('port_review') or r.get('script_selection')) for _,r in results):
-                    task['status']='needs_input'; break
-                if failures>cfg['debug_attempts']:
-                    self.record_recovery(session,issues)
-                    task['status']='needs_input'; break
-            else: task['status']='needs_input'
+            from workflow import Workflow
+            task['status']=Workflow(self,core,task,debug_text).run()
         except Exception as e:
             task.update(status='failed',error=redact(str(e)))
-            self.event(session,'error',task['error'])
+            self.event(task['session'],'error',task['error'])
+            with self.lock:
+                s=self.owned('session',task['session'],core.user)
+                s['workflow']=dict(engine='langgraph',version=1,phase='interrupted')
+                self.store.put('session',s['id'],s,core.user['id'])
         finally:
             self.store.put('task',task['id'],task,core.user['id'])
-            with self.lock: self.running.discard(session)
+            with self.lock: self.running.discard(task['session'])
 
     def inspection(self,s,id):
         current=self.store.get('session',s['id'])

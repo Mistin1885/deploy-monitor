@@ -259,3 +259,50 @@ never mutates the deployed checkout, changes its pin or starts a deployment.
 Previous feature choices remain context; changed sources require renewed validation
 and normal feature/file/action reviews. Minimal error/source context is retained,
 not raw failed arguments or credentials. Older repair cards are upgraded on read.
+
+
+## Embedded LangGraph workflow (local only)
+
+The assistant uses a `StateGraph` in `workflow.py`: context -> model -> tools,
+with a separate `wait_for_user` interrupt node. Model/tool results are checkpointed;
+features, file/action reviews, ports, repository handoffs, budget and step limits
+pause explicitly. A subsequent authenticated chat resumes the interrupt and refreshes
+current source, selection, drafts, action results and repair evidence. Chat text
+never substitutes for an approved feature card or action confirmation. A repository
+handoff also defers any other tool calls in the same response.
+
+`workflow.sqlite` lives alongside `assistant.sqlite` in the existing local
+`assistant-data` volume. The standard SQLite checkpointer encrypts serialized data
+using the existing assistant key. Thread IDs are derived from owner + conversation;
+all accesses still pass normal ownership checks. Credentials, Core clients and
+provider configuration are invocation closures, never graph state/configuration.
+Keep this volume and its existing secret when upgrading or restoring. The latest
+32 checkpoint snapshots are retained per conversation; replay/time travel is not
+exposed as a product operation. SQLite remains appropriate for this single-process,
+small-team service; scale-out requires a separate storage/concurrency design.
+
+Complete provider tool exchanges are retained across chat turns and capped at
+60 KB by removing whole oldest exchanges. The original request and fresh structured
+facts are supplied separately. Provider/model changes rebuild their protocol from
+saved text. Old conversations migrate on their next message; existing reviews,
+actions, settings and runtime data are not rewritten. This is explicit context
+selection, not automatic semantic summarization or cross-conversation memory.
+
+After a process crash, a new user message refreshes context from the checkpoint
+without blindly replaying an uncertain provider call or tool proposal. Tool-call
+receipts retain completed results; uncertain receipts require inspection. Actual
+Git/platform mutations remain in the existing confirmed executor with atomic
+claims, permission/configuration checks and platform job tracking. No checkpoint
+resume or graph retry automatically redeploys a service.
+
+No LangSmith service, hosted Agent Server, remote graph, remote checkpoint store,
+or remote telemetry is used. Tracing is disabled in the runtime environment and
+in an explicit `tracing_context(enabled=False)` around every graph operation.
+The transitive LangSmith Python package is present as a LangChain dependency but
+its cloud service is not enabled. Existing user-configured model APIs, GitHub and
+Core calls are unchanged. No new host service, port or account is required.
+
+Run the assistant tests with the pinned `requirements.txt` installed in an isolated
+environment, or use the canonical Docker pipeline. Workflow tests use the real
+LangGraph/SQLite runtime with fake model/platform calls and blocked network access
+for the local-only check. Do not run a separate build alongside that pipeline.
