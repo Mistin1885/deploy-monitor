@@ -89,6 +89,8 @@ def verify_directory_auth(config, port):
             expect('Directory link preview is nonempty',isinstance(item['link'],list) and bool(item['link']),True)
         print(f'PASS: Directory returned {len(items)} deployments')
     check_directory(auth)
+    from verify_automation import verify_automation
+    verify_automation(port, auth, json_request, expect)
     # A short-lived test key proves service-to-service auth and is always revoked.
     status,key=json_request('/auth/manage/CreateApiKey',port,{'name':'cicd-directory-'+str(time.time_ns()),'expires':int(time.time()*1000)+300000},auth)
     expect('Temporary integration key created',status,200)

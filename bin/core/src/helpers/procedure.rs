@@ -45,6 +45,16 @@ pub async fn execute_procedure(
   update: &Mutex<Update>,
   cancel: CancellationToken,
 ) -> anyhow::Result<()> {
+  // Preflight the whole stored procedure before performing any side effects.
+  let actor = if crate::access::active() {
+    crate::access::project_user(actor.clone()).await?
+  } else { actor.clone() };
+  for stage in &procedure.config.stages {
+    for execution in &stage.executions {
+      crate::resource::procedure::check_execution_type(&execution.execution, actor.admin)?;
+    }
+  }
+  let actor = &actor;
   for stage in &procedure.config.stages {
     if cancel.is_cancelled() {
       add_line_to_update(
@@ -115,6 +125,13 @@ async fn execute_procedure_stage(
   update: &Mutex<Update>,
   actor: &User,
 ) -> anyhow::Result<()> {
+  let actor = if crate::access::active() {
+    crate::access::project_user(actor.clone()).await?
+  } else { actor.clone() };
+  for execution in &_executions {
+    crate::resource::procedure::check_execution_type(execution, actor.admin)?;
+  }
+  let actor = &actor;
   let mut executions = Vec::with_capacity(_executions.capacity());
   // Expands the batch executions into their matching
   // single executions, and passes through the rest.
@@ -483,6 +500,9 @@ async fn handle_resolve_result(
           .await
           .context("Failed to query to db")?
           .context("no update exists with given id")?;
+      if update.status == komodo_client::entities::update::UpdateStatus::Complete {
+        return Ok(update);
+      }
       update
         .push_error_log("Execution error", format_serror(&e.into()));
       update.finalize();

@@ -80,10 +80,12 @@ impl Resolve<ExecuteArgs> for RunProcedure {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
-    Ok(
-      resolve_inner(self.procedure, user.clone(), update.clone())
-        .await?,
-    )
+    let result = resolve_inner(self.procedure, user.clone(), update.clone()).await;
+    if let Err(error) = &result {
+      crate::helpers::update::record_execution_error(&update.id, &format!("{error:#}")).await;
+      refresh_procedure_state_cache().await;
+    }
+    Ok(result?)
   }
 }
 

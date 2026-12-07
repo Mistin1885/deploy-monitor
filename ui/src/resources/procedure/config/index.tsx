@@ -1,5 +1,7 @@
+import { procedureExecutionAllowed } from "@/lib/product";
 import {
   usePermissions,
+  useUser,
   useRead,
   useWebhookIdOrName,
   useWebhookIntegrations,
@@ -39,6 +41,7 @@ export function defaultEnabledExecution(): Types.EnabledExecution {
 }
 
 export default function ProcedureConfig({ id }: { id: string }) {
+  const admin = !!useUser().data?.admin;
   const [branch, setBranch] = useState("main");
   const { canWrite } = usePermissions({ type: "Procedure", id });
   const procedure = useFullProcedure(id);
@@ -56,7 +59,8 @@ export default function ProcedureConfig({ id }: { id: string }) {
 
   if (!config) return null;
 
-  const disabled = global_disabled || !canWrite;
+  const adminOnly = !admin && !!config.stages?.some(stage => stage.executions?.some(item => !procedureExecutionAllowed(item.execution.type, false)));
+  const disabled = global_disabled || !canWrite || adminOnly;
   const webhookIntegration = integrations[PROCEDURE_GIT_PROVIDER] ?? "Github";
   const stages = update.stages || procedure.config?.stages || [];
 
@@ -78,7 +82,8 @@ export default function ProcedureConfig({ id }: { id: string }) {
           {
             label: "Stages",
             description:
-              "The executions in a stage are all run in parallel. The stages themselves are run sequentially.",
+              "Executions within a stage run in parallel; stages run in order. " +
+              (adminOnly ? "This procedure contains administrator-only operations. Ask an administrator to edit or run it." : admin ? "Administrators can select all available operations." : "Choose Run Action, Batch Run Action, or Send Alert. Only resources you have Execute permission for can run. Actions are maintained by an administrator."),
             fields: {
               stages: (stages, set) => (
                 <Stack gap="xl">

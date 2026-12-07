@@ -1,4 +1,5 @@
-import { Anchor, Group, Select, Stack, Text, TextInput } from "@mantine/core";
+import ActionGuide from "./guide";
+import { Group, Select, Stack, TextInput } from "@mantine/core";
 import { useLocalStorage } from "@mantine/hooks";
 import { useState } from "react";
 import { Types } from "komodo_client";
@@ -56,25 +57,14 @@ export default function ActionConfig({ id }: { id: string }) {
         "": [
           {
             label: "Action File",
-            description: "Manage the action file contents here.",
+            description: "Write TypeScript / JavaScript automation. Administrators maintain the code; authorized users can run it.",
             fields: {
               file_contents(value, set) {
                 return (
-                  <Stack>
+                  <Stack style={{ minWidth: 0 }}>
+                    <ActionGuide />
                     <Group justify="space-between">
                       <SecretsSearch />
-                      <Group visibleFrom="lg">
-                        <Text c="dimmed">Docs</Text>
-                        {["read", "execute", "write"].map((api) => (
-                          <Anchor
-                            key={api}
-                            href={`https://docs.rs/komodo_client/latest/komodo_client/api/${api}/index.html`}
-                            target="_blank"
-                          >
-                            {api}
-                          </Anchor>
-                        ))}
-                      </Group>
                     </Group>
                     <MonacoEditor
                       value={value}
@@ -90,7 +80,7 @@ export default function ActionConfig({ id }: { id: string }) {
           },
           {
             label: "Arguments",
-            description: "Manage the action file default arguments.",
+            description: "Set defaults for ARGS. JSON is recommended for numbers, booleans, arrays, and objects. A Procedure Run Action can override these values with a JSON object; Batch Run Action uses defaults.",
             fields: {
               arguments(args, set) {
                 const format =

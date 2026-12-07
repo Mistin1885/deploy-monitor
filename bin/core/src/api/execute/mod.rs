@@ -284,6 +284,9 @@ pub fn inner_handler(
               .await
               .context("Failed to query to db")?
               .context("No Update exists with given id")?;
+          if update.status == komodo_client::entities::update::UpdateStatus::Complete {
+            return Ok(());
+          }
           update.logs.push(log);
           update.finalize();
           update_update(update).await

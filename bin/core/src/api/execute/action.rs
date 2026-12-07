@@ -110,188 +110,195 @@ impl Resolve<ExecuteArgs> for RunAction {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
-    if crate::access::active() && !user.admin { return Err(anyhow::anyhow!("Platform administration is required to execute host automation scripts").into()); }
-    let mut action = get_check_permissions::<Action>(
-      &self.action,
-      user,
-      PermissionLevel::Execute.into(),
-    )
-    .await?;
-
-    // get the action state for the action (or insert default).
-    let action_state = action_states()
-      .action
-      .get_or_insert_default(&action.id)
-      .await;
-
-    // This will set action state back to default when dropped.
-    // Will also check to ensure action not already busy before updating.
-    let action_guard = action_state.update_custom(
-      |state| state.running += 1,
-      |state| state.running -= 1,
-      false,
-    )?;
-
-    let mut update = update.clone();
-
-    update_update(update.clone()).await?;
-
-    let default_args = parse_action_arguments(
-      &action.config.arguments,
-      action.config.arguments_format,
-    )
-    .context("Failed to parse default Action arguments")?;
-
-    let args = merge_objects(
-      default_args,
-      self.args.unwrap_or_default(),
-      true,
-      true,
-    )
-    .context("Failed to merge request args with default args")?;
-
-    let args = serde_json::to_string(&args)
-      .context("Failed to serialize action run arguments")?;
-
-    let CreateApiKeyResponse { key, secret } = create_api_key(
-      &KomodoAuthImpl,
-      action_user().id.clone(),
-      CreateApiKey {
-        name: update.id.clone(),
-        expires: 0,
-      },
-    )
-    .await?;
-
-    // Do next steps in seperate error handling block,
-    // and delete the API key before unwrapping the error.
-    // If Komodo shuts down during these steps, there will
-    // be a dangling api key in the DB with user_id: "000000000000000000000002".
-    // These need to be
-    let res = async {
-      let contents = &mut action.config.file_contents;
-
-      // Wrap the file contents in the execution context.
-      *contents = full_contents(contents, &args, &key, &secret);
-
-      let replacers = interpolate(
-        contents,
-        &mut update,
-        key.clone(),
-        secret.clone(),
+    let result: mogh_error::Result<Update> = async {
+      let mut action = get_check_permissions::<Action>(
+        &self.action,
+        user,
+        PermissionLevel::Execute.into(),
       )
-      .await?
-      .into_iter()
-      .collect::<Vec<_>>();
+      .await?;
 
-      let file = format!("{}.ts", random_string(10));
-      let path = core_config().action_directory.join(&file);
-
-      mogh_secret_file::write_async(&path, contents)
-        .await
-        .with_context(|| {
-          format!("Failed to write action file to {path:?}")
-        })?;
-
-      let CoreConfig { ssl_enabled, .. } = core_config();
-
-      let https_cert_flag = if *ssl_enabled {
-        " --unsafely-ignore-certificate-errors=localhost"
-      } else {
-        ""
-      };
-
-      let reload = if action.config.reload_deno_deps {
-        " --reload"
-      } else {
-        ""
-      };
-
-      let cancel = CancellationToken::new();
-
-      action_cancel_cache()
-        .insert(update.id.clone(), cancel.clone())
+      // get the action state for the action (or insert default).
+      let action_state = action_states()
+        .action
+        .get_or_insert_default(&action.id)
         .await;
 
-      let mut res = run_komodo_standard_command(
-        // Keep this stage name as is, the UI will find the latest update log by matching the stage name
-        "Execute Action",
-        format!(
-          "deno run --allow-all{https_cert_flag}{reload} {}",
-          path.display()
-        ),
-        CommandOptions::default().cancel(cancel),
+      // This will set action state back to default when dropped.
+      // Will also check to ensure action not already busy before updating.
+      let action_guard = action_state.update_custom(
+        |state| state.running += 1,
+        |state| state.running -= 1,
+        false,
+      )?;
+
+      let mut update = update.clone();
+
+      update_update(update.clone()).await?;
+
+      let default_args = parse_action_arguments(
+        &action.config.arguments,
+        action.config.arguments_format,
       )
+      .context("Failed to parse default Action arguments")?;
+
+      let args = merge_objects(
+        default_args,
+        self.args.unwrap_or_default(),
+        true,
+        true,
+      )
+      .context("Failed to merge request args with default args")?;
+
+      let args = serde_json::to_string(&args)
+        .context("Failed to serialize action run arguments")?;
+
+      let CreateApiKeyResponse { key, secret } = create_api_key(
+        &KomodoAuthImpl,
+        action_user().id.clone(),
+        CreateApiKey {
+          name: update.id.clone(),
+          expires: 0,
+        },
+      )
+      .await?;
+
+      // Do next steps in seperate error handling block,
+      // and delete the API key before unwrapping the error.
+      // If Komodo shuts down during these steps, there will
+      // be a dangling api key in the DB with user_id: "000000000000000000000002".
+      // These need to be
+      let res = async {
+        let contents = &mut action.config.file_contents;
+
+        let replacers = interpolate(
+          contents,
+          &mut update,
+          key.clone(),
+          secret.clone(),
+        )
+        .await?
+        .into_iter()
+        .collect::<Vec<_>>();
+
+        // Only trusted, admin-authored code is interpolated. Caller arguments
+        // remain literal JSON and cannot reference platform secrets or variables.
+        *contents = full_contents(contents, &args, &key, &secret);
+
+        let file = format!("{}.ts", random_string(10));
+        let path = core_config().action_directory.join(&file);
+
+        mogh_secret_file::write_async(&path, contents)
+          .await
+          .with_context(|| {
+            format!("Failed to write action file to {path:?}")
+          })?;
+
+        let CoreConfig { ssl_enabled, .. } = core_config();
+
+        let https_cert_flag = if *ssl_enabled {
+          " --unsafely-ignore-certificate-errors=localhost"
+        } else {
+          ""
+        };
+
+        let reload = if action.config.reload_deno_deps {
+          " --reload"
+        } else {
+          ""
+        };
+
+        let cancel = CancellationToken::new();
+
+        action_cancel_cache()
+          .insert(update.id.clone(), cancel.clone())
+          .await;
+
+        let mut res = run_komodo_standard_command(
+          // Keep this stage name as is, the UI will find the latest update log by matching the stage name
+          "Execute Action",
+          format!(
+            "deno run --allow-all{https_cert_flag}{reload} {}",
+            path.display()
+          ),
+          CommandOptions::default().cancel(cancel),
+        )
+        .await;
+
+        res.stdout = svi::replace_in_string(&res.stdout, &replacers)
+          .replace(&key, "<ACTION_API_KEY>");
+        res.stderr = svi::replace_in_string(&res.stderr, &replacers)
+          .replace(&secret, "<ACTION_API_SECRET>");
+
+        cleanup_run(file + ".js", &path).await;
+
+        update.logs.push(res);
+        update.finalize();
+
+        mogh_error::Ok(())
+      }
       .await;
 
-      res.stdout = svi::replace_in_string(&res.stdout, &replacers)
-        .replace(&key, "<ACTION_API_KEY>");
-      res.stderr = svi::replace_in_string(&res.stderr, &replacers)
-        .replace(&secret, "<ACTION_API_SECRET>");
+      if let Err(e) =
+        delete_api_key(&KomodoAuthImpl, &action_user().id, key).await
+      {
+        warn!(
+          "Failed to delete API key after action execution | {:#}",
+          e.error
+        );
+      };
 
-      cleanup_run(file + ".js", &path).await;
+      action_cancel_cache().remove(&update.id).await;
 
-      update.logs.push(res);
-      update.finalize();
+      // Drop action guard before updating
+      // clients to requery action state
+      drop(action_guard);
 
-      mogh_error::Ok(())
-    }
-    .await;
+      res?;
 
-    if let Err(e) =
-      delete_api_key(&KomodoAuthImpl, &action_user().id, key).await
-    {
-      warn!(
-        "Failed to delete API key after action execution | {:#}",
-        e.error
-      );
-    };
+      // Need to manually update the update before cache refresh,
+      // and before broadcast with update_update.
+      // The Err case of to_document should be unreachable,
+      // but will fail to update cache in that case.
+      if let Ok(update_doc) = to_document(&update) {
+        let _ = update_one_by_id(
+          &db_client().updates,
+          &update.id,
+          database::mungos::update::Update::Set(update_doc),
+          None,
+        )
+        .await;
+        refresh_action_state_cache().await;
+      }
 
-    action_cancel_cache().remove(&update.id).await;
+      update_update(update.clone()).await?;
 
-    // Drop action guard before updating
-    // clients to requery action state
-    drop(action_guard);
+      if !update.success && action.config.failure_alert {
+        let target = update.target.clone();
+        tokio::spawn(async move {
+          let alert = Alert {
+            id: Default::default(),
+            target,
+            ts: komodo_timestamp(),
+            resolved_ts: Some(komodo_timestamp()),
+            resolved: true,
+            level: SeverityLevel::Warning,
+            data: AlertData::ActionFailed {
+              id: action.id,
+              name: action.name,
+            },
+          };
+          send_alerts(&[alert]).await
+        });
+      }
 
-    res?;
-
-    // Need to manually update the update before cache refresh,
-    // and before broadcast with update_update.
-    // The Err case of to_document should be unreachable,
-    // but will fail to update cache in that case.
-    if let Ok(update_doc) = to_document(&update) {
-      let _ = update_one_by_id(
-        &db_client().updates,
-        &update.id,
-        database::mungos::update::Update::Set(update_doc),
-        None,
-      )
-      .await;
+      Ok(update)
+    }.await;
+    if let Err(error) = &result {
+      crate::helpers::update::record_execution_error(&update.id, &format!("{:#}", error.error)).await;
       refresh_action_state_cache().await;
     }
-
-    update_update(update.clone()).await?;
-
-    if !update.success && action.config.failure_alert {
-      let target = update.target.clone();
-      tokio::spawn(async move {
-        let alert = Alert {
-          id: Default::default(),
-          target,
-          ts: komodo_timestamp(),
-          resolved_ts: Some(komodo_timestamp()),
-          resolved: true,
-          level: SeverityLevel::Warning,
-          data: AlertData::ActionFailed {
-            id: action.id,
-            name: action.name,
-          },
-        };
-        send_alerts(&[alert]).await
-      });
-    }
-
-    Ok(update)
+    result
   }
 }
 

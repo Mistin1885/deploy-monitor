@@ -85,20 +85,56 @@ pub async fn update_update(update: Update) -> anyhow::Result<()> {
   Ok(())
 }
 
+/// Resolves virtual group actors without treating them as Mongo user IDs.
+/// This is display-only: it must not confer service-user privileges.
+pub async fn operator_name(operator: &str) -> String {
+  let result = async {
+    if let Some(id) = operator.strip_prefix("group:") {
+      return crate::access::group(id).await.map(|g| format!("Group: {}", g.name));
+    }
+    if let Some(user) = komodo_client::entities::user::admin_service_user(operator) {
+      return Ok(user.username);
+    }
+    if User::is_service_user(operator) {
+      return Ok(operator.to_owned());
+    }
+    find_one_by_id(&db_client().users, operator).await?
+      .map(|user| user.username).context("Operator no longer exists")
+  }.await;
+  result.unwrap_or_else(|_| unknown_operator_name(operator))
+}
+
+pub fn unknown_operator_name(operator: &str) -> String {
+  if operator.starts_with("group:") { "Unavailable group" } else { "Unavailable user" }.into()
+}
+
+/// Close an early resolver failure, retaining logs already persisted by the job.
+/// Used by scheduled/startup runs as well as direct requests.
+pub async fn record_execution_error(id: &str, error: &str) {
+  if id.is_empty() { return; }
+  let result = async {
+    let mut update = find_one_by_id(&db_client().updates, id).await?
+      .context("Execution update no longer exists")?;
+    if fail_unfinished_update(&mut update, error) {
+      update_update(update).await?;
+    }
+    anyhow::Ok(())
+  }.await;
+  if let Err(e) = result { error!("Failed to finalize execution {id}: {e:#}"); }
+}
+
+fn fail_unfinished_update(update: &mut Update, error: &str) -> bool {
+  if update.status == UpdateStatus::Complete { return false; }
+  update.push_error_log("Execution error", error);
+  update.finalize();
+  true
+}
+
 async fn update_list_item(
   update: Update,
 ) -> anyhow::Result<UpdateListItem> {
-  let username = if User::is_service_user(&update.operator) {
-    update.operator.clone()
-  } else {
-    find_one_by_id(&db_client().users, &update.operator)
-      .await
-      .context("failed to query mongo for user")?
-      .with_context(|| {
-        format!("no user found with id {}", update.operator)
-      })?
-      .username
-  };
+  // Display metadata must never abort an otherwise valid execution.
+  let username = operator_name(&update.operator).await;
   let update = UpdateListItem {
     id: update.id,
     operation: update.operation,
@@ -294,5 +330,33 @@ pub async fn poll_update_until_complete(
     if matches!(update.status, UpdateStatus::Complete) {
       return Ok(update);
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn early_failure_preserves_logs_and_closes_update() {
+    let mut update = Update::default();
+    update.in_progress();
+    update.push_simple_log("Started", "Original context");
+    assert!(fail_unfinished_update(&mut update, "Permission denied"));
+    assert_eq!(update.status, UpdateStatus::Complete);
+    assert!(!update.success);
+    assert!(update.end_ts.is_some());
+    assert_eq!(update.logs.len(), 2);
+    assert!(update.logs[1].stderr.contains("Permission denied"));
+    assert!(!fail_unfinished_update(&mut update, "Duplicate error"));
+    assert_eq!(update.logs.len(), 2);
+  }
+
+  #[test]
+  fn virtual_group_is_not_a_privileged_service_user() {
+    let id = "group:6b0e209b050d72a6861449c9";
+    assert!(!User::is_service_user(id));
+    assert!(komodo_client::entities::user::admin_service_user(id).is_none());
+    assert_eq!(unknown_operator_name(id), "Unavailable group");
   }
 }

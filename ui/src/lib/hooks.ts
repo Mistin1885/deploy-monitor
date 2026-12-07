@@ -630,7 +630,7 @@ export function usePermissions({ type, id }: Types.ResourceTarget) {
       : (perms as Types.PermissionLevelAndSpecifics | undefined)?.specific) ??
     [];
 
-  const canWrite = !ui_write_disabled && level === Types.PermissionLevel.Write;
+  const canWrite = type !== "Action" && !ui_write_disabled && level === Types.PermissionLevel.Write;
   const canExecute = hasMinimumPermissions(
     { level, specific },
     Types.PermissionLevel.Execute,
@@ -650,7 +650,7 @@ export function usePermissions({ type, id }: Types.ResourceTarget) {
     specific.includes(Types.SpecificPermission.Processes),
   ];
 
-  const canCreate = access?.active ? access.groups.some(g => g.create?.includes(type)) :
+  const canCreate = type === "Action" ? false : access?.active ? access.groups.some(g => g.create?.includes(type)) :
     type === "Server"
       ? user?.admin ||
         (!disable_non_admin_create && user?.create_server_permissions)
@@ -659,8 +659,7 @@ export function usePermissions({ type, id }: Types.ResourceTarget) {
           (!disable_non_admin_create && user?.create_build_permissions)
         : type === "Alerter" ||
             type === "Builder" ||
-            type === "Procedure" ||
-            type === "Action"
+            type === "Procedure"
           ? user?.admin
           : user?.admin || !disable_non_admin_create;
 

@@ -134,6 +134,19 @@ impl super::KomodoResource for Procedure {
     config: &mut Self::PartialConfig,
     user: &User,
   ) -> anyhow::Result<()> {
+    // A partial schedule edit must not activate admin-only stored stages.
+    if !user.admin {
+      let existing = super::get::<Procedure>(id).await?;
+      if crate::access::active() {
+        anyhow::ensure!(!crate::access::group(&existing.owner_group_id).await?.platform_admin,
+          "Only administrators may edit procedures scheduled under an administration group");
+      }
+      for stage in &existing.config.stages {
+        for execution in &stage.executions {
+          check_execution_type(&execution.execution, user.admin)?;
+        }
+      }
+    }
     validate_config(config, user, Some(id)).await
   }
 
@@ -173,6 +186,15 @@ impl super::KomodoResource for Procedure {
   }
 }
 
+/// None is an inert editor placeholder, not an additional executable operation.
+pub fn check_execution_type(execution: &Execution, admin: bool) -> anyhow::Result<()> {
+  if admin || matches!(execution,
+    Execution::None(_) | Execution::RunAction(_) |
+    Execution::BatchRunAction(_) | Execution::SendAlert(_)
+  ) { return Ok(()); }
+  Err(anyhow!("This stage execution requires platform administration. Non-admin users may only use Run Action, Batch Run Action, and Send Alert."))
+}
+
 #[instrument("ValidateProcedureConfig", skip_all)]
 async fn validate_config(
   config: &mut PartialProcedureConfig,
@@ -184,6 +206,7 @@ async fn validate_config(
   };
   for stage in stages {
     for exec in &mut stage.executions {
+      check_execution_type(&exec.execution, user.admin)?;
       macro_rules! check_execution_perms {
         (
           execute: [$(($Variant:ident, $Type:ident, $field:ident)),* $(,)?],
@@ -265,7 +288,8 @@ async fn validate_config(
                 .try_collect::<Vec<_>>()
                 .await?;
             }
-            Execution::None(_) | Execution::Sleep(_) => {}
+            // Batch matching is limited to this actor's Execute-permitted Actions at runtime.
+            Execution::BatchRunAction(_) | Execution::None(_) | Execution::Sleep(_) => {}
           }
         };
       }
@@ -344,7 +368,6 @@ async fn validate_config(
         ],
         batch_admin: [
           BatchRunProcedure,
-          BatchRunAction,
           BatchRunBuild,
           BatchDeploy,
           BatchDestroyDeployment,
@@ -428,4 +451,22 @@ async fn get_procedure_state_from_db(id: &str) -> ProcedureState {
     warn!("Failed to get Procedure state for {id} | {e:#}")
   })
   .unwrap_or(ProcedureState::Unknown)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn normal_users_only_have_delegated_stage_operations() {
+    for name in ["None", "RunAction", "BatchRunAction", "SendAlert"] {
+      let execution: Execution = serde_json::from_value(serde_json::json!({"type": name, "params": {"action":"test", "procedure":"test", "stack":"test", "build":"test", "message":"test", "pattern":"test"}})).unwrap();
+      assert!(check_execution_type(&execution, false).is_ok(), "{name}");
+    }
+    for name in ["Sleep", "RunProcedure", "DeployStack", "GlobalAutoUpdate", "BackupCoreDatabase", "RotateAllServerKeys", "RunBuild"] {
+      let execution: Execution = serde_json::from_value(serde_json::json!({"type": name, "params": {"action":"test", "procedure":"test", "stack":"test", "build":"test", "message":"test", "pattern":"test"}})).unwrap();
+      assert!(check_execution_type(&execution, false).is_err(), "{name}");
+      assert!(check_execution_type(&execution, true).is_ok(), "{name}");
+    }
+  }
 }

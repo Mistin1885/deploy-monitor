@@ -24,6 +24,12 @@ impl Resolve<ReadArgs> for GetUsername {
     self,
     _: &ReadArgs,
   ) -> mogh_error::Result<GetUsernameResponse> {
+    if self.user_id.starts_with("group:") {
+      return Ok(GetUsernameResponse {
+        username: crate::helpers::update::operator_name(&self.user_id).await,
+        avatar: None,
+      });
+    }
     if let Some(user) = admin_service_user(&self.user_id) {
       return Ok(GetUsernameResponse {
         username: user.username,

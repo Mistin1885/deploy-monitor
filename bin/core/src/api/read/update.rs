@@ -35,12 +35,16 @@ impl Resolve<ReadArgs> for ListUpdates {
   ) -> mogh_error::Result<ListUpdatesResponse> {
     let query = user_resource_target_query(user, self.query).await?;
 
-    let usernames = find_collect(&db_client().users, None, None)
+    let mut usernames = find_collect(&db_client().users, None, None)
       .await
       .context("failed to pull users from db")?
       .into_iter()
       .map(|u| (u.id, u.username))
       .collect::<HashMap<_, _>>();
+
+    for group in find_collect(&db_client().user_groups, None, None).await? {
+      usernames.insert(format!("group:{}", group.id), format!("Group: {}", group.name));
+    }
 
     let updates = find_collect(
       &db_client().updates,
@@ -63,7 +67,7 @@ impl Resolve<ReadArgs> for ListUpdates {
         usernames
           .get(&u.operator)
           .cloned()
-          .unwrap_or("unknown".to_string())
+          .unwrap_or_else(|| crate::helpers::update::unknown_operator_name(&u.operator))
       };
       UpdateListItem {
         username,

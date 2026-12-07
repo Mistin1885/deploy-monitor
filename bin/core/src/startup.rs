@@ -127,9 +127,9 @@ pub async fn on_startup() {
 
 async fn in_progress_update_cleanup() {
   let log = Log::error(
-    "Komodo shutdown",
+    "Unfinished execution recovered",
     String::from(
-      "Komodo shutdown during execution. If this is a build, the builder may not have been terminated.",
+      "This execution had no completion record when Deploy Monitor started. It may have been interrupted or failed before recording its result; this does not confirm a host shutdown. Check earlier logs and the target service before retrying. External work may still be running.",
     ),
   );
   let log = match to_document(&log)
@@ -149,6 +149,7 @@ async fn in_progress_update_cleanup() {
         "$set": {
           "status": "Complete",
           "success": false,
+          "end_ts": komodo_timestamp(),
         },
         "$push": {
           "logs": log

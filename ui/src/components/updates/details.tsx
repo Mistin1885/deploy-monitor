@@ -132,7 +132,7 @@ export function UpdateDetailsContent({ id }: { id: string }) {
             <Clock size="1rem" />
             {update.end_ts
               ? fmtDuration(update.start_ts, update.end_ts)
-              : "ongoing"}
+              : update.status === "Complete" ? "End time unavailable" : "ongoing"}
           </Group>
           <CopyButton
             content={`${location.origin}/updates/${update._id?.$oid}`}

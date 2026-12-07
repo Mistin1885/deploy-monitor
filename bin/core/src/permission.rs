@@ -47,7 +47,7 @@ pub async fn get_check_permissions<T: KomodoResource>(
   let resource = get::<T>(id_or_name).await?;
 
   if crate::access::active() {
-    if !user.admin && required_permissions.level >= PermissionLevel::Execute && matches!(T::resource_type(), komodo_client::entities::ResourceTargetVariant::Action | komodo_client::entities::ResourceTargetVariant::ResourceSync) { return Err(anyhow!("Platform automation requires platform administration")); }
+    if !user.admin && ((T::resource_type() == komodo_client::entities::ResourceTargetVariant::Action && required_permissions.level > PermissionLevel::Execute) || (T::resource_type() == komodo_client::entities::ResourceTargetVariant::ResourceSync && required_permissions.level >= PermissionLevel::Execute)) { return Err(anyhow!("Platform automation requires platform administration")); }
     let permission = crate::access::permission::<T>(user, &resource).await?;
     return if permission.fulfills(&required_permissions) { Ok(resource) } else { Err(anyhow!("Resource not available or required group permission missing")) };
   }

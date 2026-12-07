@@ -59,7 +59,7 @@ mod alerter;
 mod build;
 mod builder;
 mod deployment;
-mod procedure;
+pub(crate) mod procedure;
 mod refresh;
 mod repo;
 mod server;

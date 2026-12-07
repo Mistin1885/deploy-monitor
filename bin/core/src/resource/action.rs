@@ -120,8 +120,9 @@ impl super::KomodoResource for Action {
   async fn validate_update_config(
     _id: &str,
     _config: &mut Self::PartialConfig,
-    _user: &User,
+    user: &User,
   ) -> anyhow::Result<()> {
+    anyhow::ensure!(user.admin, "Only administrators may edit Action code, arguments, or schedules");
     Ok(())
   }
 

@@ -44,18 +44,20 @@ export default function ProcedureStage({
       {stage.executions?.some(e => !publicExecution(e.execution.type)) && <Alert color="yellow">This existing stage contains a legacy operation. Replace it with a Deployment operation before using the new workflow.</Alert>}
       <Group>
         <TextInput
+          disabled={disabled}
           value={stage.name}
           onChange={(e) => setStage({ ...stage, name: e.target.value })}
           w={250}
         />
         <Group>
           <EnableSwitch
+            disabled={disabled}
             checked={stage.enabled}
             onCheckedChange={(enabled) => setStage({ ...stage, enabled })}
           />
           <Menu>
             <Menu.Target>
-              <ActionIcon aria-label="Open menu">
+              <ActionIcon aria-label="Open menu" disabled={disabled}>
                 <Ellipsis size="1rem" />
               </ActionIcon>
             </Menu.Target>

@@ -1,4 +1,5 @@
-import { publicExecution, executionLabel } from "@/lib/product";
+import { useUser } from "@/lib/hooks";
+import { publicExecution, executionLabel, procedureExecutionAllowed } from "@/lib/product";
 import { Types } from "komodo_client";
 import { PROCEDURE_EXECUTIONS } from "./executions";
 import { filterBySplit } from "mogh_ui";
@@ -24,8 +25,9 @@ export default function ProcedureExecutionSelector({
   targetProps,
   ...comboboxProps
 }: ProcedureExecutionSelectorProps) {
+  const admin = !!useUser().data?.admin;
   const executionTypes = Object.keys(PROCEDURE_EXECUTIONS).filter(
-    (c) => c !== "None" && publicExecution(c),
+    (c) => c !== "None" && publicExecution(c) && procedureExecutionAllowed(c, admin),
   );
 
   const { search, setSearch, combobox } = useSearchCombobox();
@@ -54,7 +56,7 @@ export default function ProcedureExecutionSelector({
           maw={{ base: 200, lg: 300 }}
           {...targetProps}
         >
-          {fmtUpperCamelcase(executionLabel(type))}
+          {type === "None" ? "Choose execution" : fmtUpperCamelcase(executionLabel(type))}
         </Button>
       </Combobox.Target>
       <Combobox.Dropdown>
@@ -65,10 +67,9 @@ export default function ProcedureExecutionSelector({
           placeholder="Search"
         />
         <Combobox.Options mah={224} style={{ overflowY: "auto" }}>
-          {!search && <Combobox.Option value="None">None</Combobox.Option>}
           {filtered.map((type) => (
             <Combobox.Option key={type} value={type}>
-              {fmtUpperCamelcase(executionLabel(type))}
+              {type === "None" ? "Choose execution" : fmtUpperCamelcase(executionLabel(type))}
             </Combobox.Option>
           ))}
           {filtered.length === 0 && (
