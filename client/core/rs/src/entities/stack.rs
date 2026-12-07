@@ -404,8 +404,9 @@ pub struct StackConfig {
   #[serde(default)]
   #[builder(default)]
   pub portal_endpoints: Vec<PortalEndpoint>,
-  /// Bind ALL published ports to 127.0.0.1 on the next Deploy. Requires bridge networking.
-  /// Legacy records default false; new deployments default true. Public routes also use this protection.
+  /// Compatibility metadata: gateway-only policy is now mandatory on every Deploy/restore.
+  /// False in legacy records is not an opt-out; writes reject false and normalize to true.
+  /// All published host ports bind to loopback; host ports 9000–9100 are reserved.
   #[serde(default)]
   #[builder(default)]
   pub gateway_only: bool,

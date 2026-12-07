@@ -17,14 +17,16 @@ export function usePortalSettings() {
 }
 export function PortalLiveLinks({id}: {id:string}) {
   const {data} = useQuery({queryKey:['portal-preview',id],queryFn:()=>portalRequest(`preview/${encodeURIComponent(id)}`),refetchInterval:30000});
-  if (!data?.portal_enabled) return null;
+  if (!data) return null;
   return <Stack gap="xs">
-    <Text fw={500} size="sm">Portal links</Text>
-    {(data.endpoints ?? []).map((ep:any)=><Group key={ep.endpoint_id} gap="xs" wrap="wrap">
+    <Group gap="xs"><Text fw={500} size="sm">Network policy</Text><Badge variant="light">Gateway only · enforced</Badge></Group>
+    <Text size="sm" c={data.network_status === 'direct_exposure_detected' ? 'orange' : undefined}>Observed containers: {data.network_status?.replaceAll('_',' ')}. Saved settings do not prove current bindings.</Text>
+    {data.portal_enabled && <Text fw={500} size="sm">Portal links</Text>}
+    {(data.portal_enabled ? data.endpoints ?? [] : []).map((ep:any)=><Group key={ep.endpoint_id} gap="xs" wrap="wrap">
       {ep.public_url ? <Anchor href={ep.public_url} target="_blank" rel="noopener noreferrer" size="sm">{ep.public_url}</Anchor> : <Text size="sm">{ep.name || ep.service}: sub-domain or base domain not configured</Text>}
       <Badge variant="light" color="gray">{ep.access_mode}</Badge><Text size="xs">{ep.route_status.replaceAll('_',' ')}</Text>
     </Group>)}
-    {!data.endpoints?.length && <Text size="sm">No website endpoint configured.</Text>}
+    {data.portal_enabled && !data.endpoints?.length && <Text size="sm">No website endpoint configured.</Text>}
     <Text size="xs" c="dimmed">Requested routes only. Cloudflare and gateway availability are not verified here.</Text>
   </Stack>;
 }
@@ -37,18 +39,18 @@ export default function PortalSettings({config,contents,disabled,set}: {config:T
   try {
     const doc=parseDocument(contents || '').toJS({maxAliasCount:100});
     services=Object.keys(doc?.services ?? {});
-    hostServices=services.filter(name=>doc.services[name]?.network_mode);
+    hostServices=services.filter(name=>doc.services[name]?.network_mode && doc.services[name]?.network_mode !== "none");
   } catch { /* The existing Compose scan displays errors. */ }
   const known=[...new Set([...services,...(config.hub_notify_services ?? [])])];
   const update=(index:number,patch:Partial<Types.PortalEndpoint>)=>set({portal_endpoints:endpoints.map((ep,i)=>i===index?{...ep,...patch}:ep)});
   return <Stack gap="md" className="bordered-light" p="md" bdrs="md">
     <Text fw={600}>Service Hub &amp; network access</Text>
-    <Switch label="Gateway-only published ports" checked={config.gateway_only ?? false} disabled={disabled || (!admin && !!config.gateway_only)} onChange={e=>set({gateway_only:e.currentTarget.checked})} />
+    <Group gap="xs"><Badge variant="light">Gateway only · enforced</Badge><Text size="sm">Host ports 9000–9100 are reserved</Text></Group>
     <Text size="sm">On the next Deploy, all published ports bind to 127.0.0.1. Applications stay on bridge networks; the separate Nginx gateway uses host networking. Public portal routes also keep loopback bindings.</Text>
-    {!config.gateway_only && <Text size="sm" c="orange">Direct IP:port access may bypass Cloudflare. Existing containers keep their current bindings until reviewed and redeployed.</Text>}
-    {!!hostServices.length && <Text size="sm" c="orange">Network mode needs review: {hostServices.join(', ')}. Host/none/shared network modes cannot use managed gateway or notification networking.</Text>}
+    <Text size="sm">Policy applies to every Deploy and History restore. Existing containers must be reviewed and redeployed; Start and Restart cannot repair old bindings.</Text>
+    {!!hostServices.length && <Text size="sm" c="orange">Network mode needs review: {hostServices.join(', ')}. Host/shared networking is prohibited. Networkless services cannot send notifications.</Text>}
     <MultiSelect label="Services allowed to send Hub notifications" description="Adds a private Docker network and SERVICE_HUB_NOTIFY_URL on the next Deploy. Hub may be offline or not installed. Configure a separate service token in Environment when Hub is available." data={known} value={config.hub_notify_services ?? []} onChange={hub_notify_services=>set({hub_notify_services})} disabled={disabled} searchable clearable />
-    <Code>{settings?.notification_url || 'http://service-hub-notify:8080/api/v1/notifications'}</Code>
+    <Code style={{whiteSpace:"normal",overflowWrap:"anywhere"}}>{settings?.notification_url || 'http://service-hub-notify:8080/api/v1/notifications'}</Code>
     <Switch label="Show this deployment in Service Hub" checked={config.portal_enabled ?? false} disabled={disabled} onChange={e=>set({portal_enabled:e.currentTarget.checked})}/>
     <Text size="sm">Base domain: {settings?.base_domain || 'Not configured — set PORTAL_BASE_DOMAIN in .env'}. Portal settings never control deployment readiness.</Text>
     {endpoints.map((ep,index)=>{

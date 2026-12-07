@@ -103,6 +103,13 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(status["result"], "failed")
         self.assertEqual(status["phase"], "verify")
 
+    def test_network_operations_never_prune_or_build(self):
+        for action,script in (("audit-network","network_audit.py"),("migrate-network","network_migration.py")):
+            result,commands,status=self.execute(action=action)
+            self.assertEqual(result,0)
+            self.assertFalse(any("prune" in c or "up" in c or "build" in c for c in commands))
+            self.assertTrue(any(str(ci.D / script) in c for c in commands))
+
     def test_cleanup_only_never_builds(self):
         result, commands, _ = self.execute(action="cleanup")
         self.assertEqual(result, 0)

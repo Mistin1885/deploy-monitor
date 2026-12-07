@@ -1053,8 +1053,8 @@
         "tags": [
           "AI Assistant"
         ],
-        "summary": "Read this month\u2019s per-user usage; administrator only",
-        "description": "Read this month\u2019s per-user usage; administrator only. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "summary": "Read this month’s per-user usage; administrator only",
+        "description": "Read this month’s per-user usage; administrator only. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
         "security": [
           {
             "SessionToken": []
@@ -2598,7 +2598,7 @@
         },
         "gateway_only": {
           "type": "boolean",
-          "description": "Desired loopback publishing on next Deploy, including image restore. Legacy defaults false; new records true. Does not prove current bindings."
+          "description": "Compatibility metadata. All deployments and History restores enforce loopback publishing regardless of legacy false values. Writes reject false. Host ports 9000–9100 are reserved. Does not prove current bindings."
         },
         "hub_notify_services": {
           "type": "array",
@@ -2617,6 +2617,10 @@
           "items": {
             "$ref": "#/components/schemas/PortalCatalogEndpoint"
           }
+        },
+        "gateway_only_enforced": {
+          "type": "boolean",
+          "description": "Always true. All managed deployments enforce loopback ingress and reserve host ports 9000–9100. This is policy, not evidence that existing containers have already migrated."
         }
       }
     }

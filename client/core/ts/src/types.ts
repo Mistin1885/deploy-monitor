@@ -2514,6 +2514,7 @@ export interface StackConfig {
   /** Service Hub routes retained when stopped. */
   portal_endpoints?: PortalEndpoint[];
   /** Apply loopback-only published ports on next Deploy. */
+  /** Compatibility flag. Gateway-only is mandatory; false writes are rejected. Host ports 9000–9100 are reserved. */
   gateway_only?: boolean;
   /** Services allowed to reach the internal Hub notification API. */
   hub_notify_services?: string[];

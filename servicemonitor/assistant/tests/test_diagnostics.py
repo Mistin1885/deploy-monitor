@@ -73,7 +73,8 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(action['payload']['commit'],'sha')
         self.assertFalse(any(c.args[0] in ('write','execute') for c in self.core.api.call_args_list))
     def test_start_with_existing_container_stays_start(self):
-        self.services=[dict(container=container())]
+        c=container();c['ports'][0]['IP']='127.0.0.1'
+        self.services=[dict(container=c)]
         r=self.assistant.run_tool(self.core,self.session,'propose_operation',dict(stack='stack',operation='start'))
         self.assertEqual(self.store.get('action',r['action_id'])['payload']['operation'],'start')
     def test_port_conflict_prevents_operation_review(self):
@@ -138,3 +139,19 @@ class PortalNetworkTests(unittest.TestCase):
         from diagnostics import network_report
         s=stack();s['config']['gateway_only']=True
         self.assertTrue(network_report(s,[dict(service='web',container=container())])['current_direct_exposure'])
+
+class EnforcedNetworkTests(unittest.TestCase):
+    def test_reserved_ports_are_not_suggested(self):
+        s=stack();s['info']['remote_contents'][0]['contents']=SOURCE.replace('18081','8999')
+        self.assertEqual(port_report(s,[],[])['ports'][0]['suggestions'],[9101,9102,9103])
+    def test_reserved_host_port_is_a_blocker(self):
+        from diagnostics import network_report
+        s=stack();s['info']['remote_contents'][0]['contents']=SOURCE.replace('18081','9050')
+        self.assertTrue(network_report(s,[])['blockers'])
+        s['info']['remote_contents'][0]['contents']=SOURCE.replace(':80',':9050')
+        self.assertFalse(network_report(s,[])['blockers'])
+    def test_legacy_flag_does_not_disable_policy(self):
+        from diagnostics import network_report
+        s=stack();s['config']['gateway_only']=False
+        self.assertTrue(network_report(s,[])['gateway_only_enforced'])
+        self.assertEqual(scan_ports(s)[0][0]['host_ip'],'127.0.0.1')

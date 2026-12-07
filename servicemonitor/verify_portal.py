@@ -40,6 +40,11 @@ def verify_portal(config, port, auth, request, expect):
     management_status,_=request('/read/ListStacks',port,{},reader)
     expect(f'Portal token cannot authenticate management API (HTTP {management_status})',management_status in (401,403),True)
     catalog()
+    for mode in ('bridge','host'):
+        url=f'http://{"127.0.0.1" if mode=="host" else "host.docker.internal"}:{port}/api/portal/catalog'
+        code="import json,sys,urllib.request; x=json.load(sys.stdin); r=urllib.request.Request(x['url'],headers={'Authorization':'Bearer '+x['token']}); o=urllib.request.build_opener(urllib.request.ProxyHandler({})); d=json.load(o.open(r,timeout=10)); assert d['complete'] is True"
+        docker(['run','--rm','-i','--pull','never','--network',mode,'--add-host','host.docker.internal:host-gateway','--entrypoint','python',config['services']['assistant']['image'],'-c',code],json.dumps({'url':url,'token':token}))
+        print('PASS: Authenticated catalog callable from '+mode+' service')
     targets=api('/access/targets')
     local_name=config['services']['core']['environment'].get('KOMODO_FIRST_SERVER_NAME','Local')
     target=next((t for t in targets if t['name']==local_name),None)
@@ -60,6 +65,9 @@ def verify_portal(config, port, auth, request, expect):
         id=rid(resource);created.append(id)
         expect('New deployment defaults gateway-only',resource['config']['gateway_only'],True)
         expect('New deployment defaults portal visibility',resource['config']['portal_enabled'],True)
+        expect('Admin cannot disable mandatory gateway policy', request('/write/UpdateStack',port,{'id':id,'config':{'gateway_only':False}},auth)[0] != 200, True)
+        for reserved in (9000,9050,9100):
+            expect(f'Reserved host port {reserved} rejected', request('/write/UpdateStack',port,{'id':id,'config':{'port_overrides':[{'service':'web','target':8080,'protocol':'tcp','published':reserved}]}},auth)[0] != 200, True)
         saved=resource['config']['portal_endpoints'][0]
         expect('Stable endpoint ID generated',bool(saved['endpoint_id']),True)
         expect('Unstarted deployment appears in catalog',any(v['deployment_id']==id for v in catalog()),True)
@@ -84,6 +92,8 @@ def verify_portal(config, port, auth, request, expect):
         network=json.loads(docker(['network','inspect','service-hub-notify']))[0]
         expect('Notification bridge is internal',network['Internal'],True)
         host_port=bindings[0]['HostPort']
+        expect('Dynamic host port avoids reserved range', not 9000<=int(host_port)<=9100, True)
+        expect('Bridge services have a host gateway alias', 'host.docker.internal:host-gateway' in details['HostConfig']['ExtraHosts'], True)
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
         with opener.open('http://127.0.0.1:'+host_port,timeout=5) as response:expect('Host gateway can reach application',response.status,200)
         # Another ordinary bridge cannot use the host's published address to bypass gateway.

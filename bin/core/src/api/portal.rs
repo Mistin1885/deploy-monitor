@@ -27,7 +27,7 @@ pub async fn restrict_catalog_token(request: axum::extract::Request, next: middl
     next.run(request).await
 }
 fn settings_value() -> Value {
-    json!({"base_domain":base_domain(), "gateway_network_mode":"host", "upstream_host":"127.0.0.1", "notification_network":"service-hub-notify", "notification_url":"http://service-hub-notify:8080/api/v1/notifications", "access_modes":["private","public"]})
+    json!({"base_domain":base_domain(), "gateway_network_mode":"host", "gateway_port":9000, "gateway_only_enforced":true, "reserved_host_ports":{"from":9000,"to":9100}, "upstream_host":"127.0.0.1", "notification_network":"service-hub-notify", "notification_url":"http://service-hub-notify:8080/api/v1/notifications", "access_modes":["private","public"]})
 }
 async fn settings() -> Json<Value> { Json(settings_value()) }
 fn valid_token(headers: &HeaderMap, expected: &str) -> bool {
@@ -58,10 +58,11 @@ async fn item(stack: Stack, deployed_at: i64) -> Value {
     let server = server_status_cache().get(&stack.config.server_id).await;
     let reachable = server.as_ref().is_some_and(|s| s.err.is_none() && s.docker.is_some());
     let services = if reachable { status.as_ref().map(|s| s.curr.services.as_slice()).unwrap_or_default() } else { &[] };
-    let unsafe_ports = services.iter().filter_map(|s| s.container.as_ref()).any(|c| c.network_mode.as_deref() == Some("host") || c.ports.iter().any(|p| p.public_port.is_some() && ![Some("127.0.0.1"),Some("::1")].contains(&p.ip.as_deref())));
+    let reserved_ports = services.iter().filter_map(|s| s.container.as_ref()).any(|c| c.ports.iter().any(|p| p.public_port.is_some_and(|n| (9000..=9100).contains(&n))));
+    let unsafe_ports = reserved_ports || services.iter().filter_map(|s| s.container.as_ref()).any(|c| c.network_mode.as_deref() == Some("host") || c.ports.iter().any(|p| p.public_port.is_some() && ![Some("127.0.0.1"),Some("::1")].contains(&p.ip.as_deref())));
     let endpoints: Vec<_> = stack.config.portal_endpoints.iter().map(|ep| endpoint_view(ep, services, domain.as_deref(), stack.config.portal_enabled, unsafe_ports)).collect();
     let runtime = if reachable { status.as_ref().map(|s| s.curr.state).unwrap_or(StackState::Unknown) } else { StackState::Unknown };
-    json!({"deployment_id":stack.id,"name":stack.name,"description":stack.description,"version":stack.info.deployed_release,"updated_at":iso(stack.updated_at),"deployed_at":iso(deployed_at),"runtime_status":runtime,"observed_at":Value::Null,"portal_enabled":stack.config.portal_enabled,"gateway_only":stack.config.gateway_only,"hub_notify_services":stack.config.hub_notify_services,"network_status":if !reachable {"unknown"} else if unsafe_ports {"direct_exposure_detected"} else {"no_direct_exposure_observed"},"endpoints":endpoints})
+    json!({"deployment_id":stack.id,"name":stack.name,"description":stack.description,"version":stack.info.deployed_release,"updated_at":iso(stack.updated_at),"deployed_at":iso(deployed_at),"runtime_status":runtime,"observed_at":Value::Null,"portal_enabled":stack.config.portal_enabled,"gateway_only":stack.config.gateway_only,"gateway_only_enforced":true,"hub_notify_services":stack.config.hub_notify_services,"network_status":if !reachable || status.is_none() {"unknown"} else if reserved_ports {"reserved_port_detected"} else if unsafe_ports {"direct_exposure_detected"} else {"no_direct_exposure_observed"},"endpoints":endpoints})
 }
 async fn catalog(headers: HeaderMap) -> mogh_error::Result<Response> {
     if !valid_token(&headers, &std::env::var("PORTAL_CATALOG_TOKEN").unwrap_or_default()) {

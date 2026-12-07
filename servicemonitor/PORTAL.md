@@ -21,6 +21,15 @@ GET /api/portal/catalog
 Authorization: Bearer <PORTAL_CATALOG_TOKEN>
 ```
 
+Both existing directory APIs retain their authenticated service-integration
+exceptions, callable by host processes, host-network containers and bridge
+containers. Managed networked services receive a `host.docker.internal:host-gateway`
+entry when absent. This alias reaches the host gateway, not host loopback: it can
+reach the permitted Deploy Monitor API route at 9120, but cannot reach loopback
+website upstreams. Same-project calls use Compose service DNS. Cross-project
+calls need an explicitly shared Docker network and application authentication.
+Do not move service ports back to wildcard bindings to enable internal calls.
+
 This precise GET/HEAD route is available to service peers outside the management
 LAN allowlist, with mandatory token authentication. POST, neighboring paths and
 management routes remain restricted. Settings/preview use existing user auth and
@@ -45,14 +54,16 @@ Portal-only fields are annotated in Rust types and local OpenAPI `/docs`:
 - `public_url`: `https://<subdomain>.<PORTAL_BASE_DOMAIN>`, not external verification.
 - `upstream_url`: only a confirmed running IPv4 loopback host binding for the
   selected endpoint; null when disabled, stopped, unknown, ambiguous or exposed.
-- `gateway_only`: desired setting applied at Deploy, not proof about old containers.
+- `gateway_only`: compatibility metadata. Mandatory policy is applied at Deploy/restore even for legacy false records; false writes are rejected. Not proof about old containers.
 - `hub_notify_services`: opt-in services attached to internal notification network.
 
-New deployments default portal visibility and gateway-only networking on. Legacy
-records deserialize both off; saving unrelated settings never migrates networking.
+New deployments default portal visibility on. Gateway-only networking is mandatory.
+Legacy records deserialize the compatibility flag off until updated; this cannot
+disable deployment enforcement. Saving settings never changes running containers.
 Copy uses new IDs, blank subdomains and private routes. Subdomains are normalized,
 reserved names rejected, and unique keys are enforced by MongoDB (including races).
-Only admins may newly expose direct host ports or create/change public routes.
+Only admins may create/change public routes. Nobody can disable gateway-only
+networking through deployment settings, including admins.
 The internal derived `portal_subdomains` field cannot be independently controlled.
 
 ## Same-host traffic and bypass assessment
@@ -69,11 +80,18 @@ original settings are not rewritten. The isolated overlay lives in existing
 private periphery storage. A source/config save alone does not modify containers.
 Both private and public hostnames use this same loopback ingress protection.
 
+Host ports **9000–9100 inclusive** are reserved for gateway infrastructure. This
+restriction applies to Compose mappings, port overrides, ranges, history restores
+and AI port suggestions; container target ports in this range are allowed.
+Dynamic host allocations are constrained to 10000–65535. No host socket is opened
+to reserve these ports; externally managed programs remain outside platform policy.
+
 The future Nginx gateway runs with Linux `network_mode: host` and listens only on
-an explicit loopback address (e.g. `127.0.0.1:19080`). cloudflared must share the
+an explicit loopback address (e.g. `127.0.0.1:9000`). cloudflared must share the
 host network or run on the host to reach it. No gateway `ports:` mapping applies
-in host mode. All workload `network_mode` overrides (host/none/service/container)
-are rejected for managed gateway/notification networking. Never set every app to
+in host mode. Host/service/container network sharing is rejected for managed workloads.
+`network_mode: none` remains valid for isolated components with no published ports
+and no Hub notification selection (for example databases using Unix sockets). Never set every app to
 host mode: application `0.0.0.0` would become a host listener, bypassing mappings.
 Applications inside their bridge containers should still listen on `0.0.0.0`.
 
@@ -81,7 +99,10 @@ Before deploying, Periphery checks Docker Engine >=28 (older releases have a
 localhost-publish L2 bypass), Compose network drivers/options, and existing named
 Docker networks. Routed/nat-unprotected modes, trusted direct-routing interfaces,
 unreviewed external networks and elevated workload capabilities are rejected for
-gateway-managed workloads. Current published bindings are reported separately
+gateway-managed workloads. Start/restart/unpause check persisted managed-container bindings and reject unsafe
+or reserved ports with a redeploy instruction. Compose Run resolves through the
+same policy before creating services/dependencies. Unmanaged containers are not
+modified or migrated by this policy. Current published bindings are reported separately
 from requested policy. History restore preserves immutable image ID checks and
 historical host ports, but applies CURRENT gateway/network protection to a new
 private overlay without changing the retained snapshot.
@@ -160,3 +181,23 @@ Official references:
 - https://docs.docker.com/engine/network/drivers/host/
 - https://docs.docker.com/compose/how-tos/networking/
 - https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/configuration-file/
+
+## Reviewed migration operations
+
+`bash servicemonitor/cicd.sh request-network-audit` performs a read-only Docker/API
+inventory without cleanup or build. `request-network-migration` executes only the
+source-versioned `network-migration-plan.json`; the host runner checks the source
+fingerprint and serializes the operation. It is an explicit operation, never an
+automatic side effect of an ordinary platform deployment.
+
+The current reviewed plan contains exactly five Deployment IDs: guide-demo-stack,
+script-demo-python-cli, script-demo-toolbox, script-setup-review and
+stack-demo-no-deploy. No import or mutation of other application projects is
+authorized by that plan. Existing deployed versions are restored with immutable
+image checks, without pull/build; the local guide uses its no-build/no-pull source.
+The undeployed review resource remains undeployed. Configuration fingerprints and
+container IDs must still match before mutation. Private backups and a per-resource
+journal are stored in the run directory. Migration verifies image IDs, all data
+mounts, loopback bindings and HTTP; a failure stops processing without automatic
+rollback. A completed plan cannot be replayed accidentally because its preconditions
+no longer match. Refresh and review a new plan for another migration.

@@ -170,6 +170,7 @@ impl Resolve<crate::api::Args> for StartContainer {
     self,
     args: &crate::api::Args,
   ) -> anyhow::Result<Log> {
+    crate::stack::network::check_container(&self.name, true).await?;
     Ok(
       run_komodo_standard_command(
         "Docker Start",
@@ -197,6 +198,7 @@ impl Resolve<crate::api::Args> for RestartContainer {
     self,
     args: &crate::api::Args,
   ) -> anyhow::Result<Log> {
+    crate::stack::network::check_container(&self.name, true).await?;
     Ok(
       run_komodo_standard_command(
         "Docker Restart",
@@ -249,6 +251,7 @@ impl Resolve<crate::api::Args> for UnpauseContainer {
     self,
     args: &crate::api::Args,
   ) -> anyhow::Result<Log> {
+    crate::stack::network::check_container(&self.name, true).await?;
     Ok(
       run_komodo_standard_command(
         "Docker Unpause",

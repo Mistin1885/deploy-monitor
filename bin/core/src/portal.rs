@@ -21,8 +21,14 @@ pub fn public_url(domain: Option<&str>, label: &str) -> Option<String> {
 
 pub async fn validate_config(id: Option<&str>, config: &mut PartialStackConfig, user: &User) -> anyhow::Result<()> {
     let previous = match id { Some(id) => Some(crate::resource::get::<Stack>(id).await?), None => None };
-    if !user.admin && config.gateway_only == Some(false) && previous.as_ref().is_none_or(|s| s.config.gateway_only) {
-        bail!("Only an admin may enable direct host-port exposure. Public portal routes also use gateway-only networking.");
+    if config.gateway_only == Some(false) {
+        bail!("Gateway-only networking is enforced for every deployment and cannot be disabled.");
+    }
+    config.gateway_only = Some(true);
+    if let Some(ports) = &config.port_overrides {
+        if ports.iter().any(|p| (9000..=9100).contains(&p.published)) {
+            bail!("Host ports 9000–9100 are reserved for the gateway. Choose another host port; container target ports are unrestricted.");
+        }
     }
     if let Some(names) = &config.hub_notify_services {
         if names.len() > 64 || names.iter().any(|n| n.is_empty() || n.len() > 128 || !n.bytes().all(|c| c.is_ascii_alphanumeric() || b"_.-".contains(&c))) {

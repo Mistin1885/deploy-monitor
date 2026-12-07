@@ -66,7 +66,7 @@ def scan_ports(stack):
                 else: raise ValueError('Use quoted port mappings')
                 if not 1<=target<=65535 or published is not None and not 1<=published<=65535 or protocol not in ('tcp','udp'): raise ValueError('Invalid port or protocol')
                 override=next((o for o in config.get('port_overrides',[]) if (o['service'],o['target'],o.get('protocol','tcp'))==(service,target,protocol)),None)
-                rows.append(dict(service=service,target=target,published=override['published'] if override else published,protocol=protocol,host_ip='127.0.0.1' if config.get('gateway_only') else ip))
+                rows.append(dict(service=service,target=target,published=override['published'] if override else published,protocol=protocol,host_ip='127.0.0.1'))
             except (ValueError,KeyError,TypeError) as e: warnings.append(service+': '+str(e))
     keys=[(r['service'],r['target'],r['protocol']) for r in rows]
     if len(set(keys))!=len(keys): return [],warnings+['Duplicate port mappings are ambiguous; edit Compose manually.']
@@ -91,7 +91,7 @@ def port_report(stack,services,containers,inventory_available=True):
         start=max(1024,(row['published'] or 18079)+1)
         candidates=[]
         for n in range(start,min(start+200,65536)):
-            if n not in taken:
+            if n not in taken and not 9000<=n<=9100:
                 candidates.append(n); taken.add(n)
                 if len(candidates)==3: break
         row['suggestions']=candidates
@@ -102,7 +102,7 @@ def port_report(stack,services,containers,inventory_available=True):
 def network_report(stack, services):
     """Desired settings vs actual bindings; never probes or requires Service Hub."""
     config=stack.get('config',{})
-    gateway=bool(config.get('gateway_only'))
+    gateway=True
     selected=config.get('hub_notify_services',[])
     warnings=[]; blockers=[]; exposed=[]; host=[]; connected=[]
     paths=config.get('file_paths') or ['compose.yaml']
@@ -117,19 +117,23 @@ def network_report(stack, services):
             for name,spec in (doc.get('services') or {}).items():
                 if spec.get('network_mode'):
                     host.append(name)
-                    if gateway or name in selected: blockers.append(name+': use bridge networking for managed gateway/notifications; host network belongs to the separate gateway.')
+                    if spec.get('network_mode') != 'none' or name in selected or spec.get('ports'): blockers.append(name+': use bridge networking for managed gateway/notifications; host network belongs to the separate gateway.')
             missing=set(selected)-set(doc.get('services') or {})
             if missing: blockers.append('Notification services no longer in Compose: '+', '.join(sorted(missing)))
         except (yaml.YAMLError,AttributeError,TypeError): warnings.append('Compose network preview unavailable; fix or refresh source.')
+    rows,_=scan_ports(stack)
+    for row in rows:
+        if row.get('published') and 9000<=row['published']<=9100:
+            blockers.append(f"{row['service']}: host ports 9000–9100 are reserved for the gateway")
     for s in services:
         c=s.get('container') or {}
-        if c.get('network_mode')=='host': exposed.append(s.get('service')+': host network; application bind address must be checked')
+        if c.get('network_mode')=='host': exposed.append(str(s.get('service','container'))+': host network; application bind address must be checked')
         for p in c.get('ports',[]):
             if p.get('PublicPort') and p.get('IP') not in ('127.0.0.1','::1'):
                 exposed.append(f"{s.get('service')}: {p.get('IP') or 'all interfaces'}:{p['PublicPort']}")
         if 'service-hub-notify' in c.get('networks',[]): connected.append(s.get('service'))
     if exposed: warnings.append('Current direct IP:port bindings may bypass Cloudflare. Saving settings does not change running containers; review Deploy.')
-    return dict(gateway_only=gateway,gateway_requires_host_network=True,application_network='bridge',host_or_shared_services=host,
+    return dict(gateway_only=gateway,gateway_only_enforced=True,reserved_host_ports=[9000,9100],gateway_requires_host_network=True,application_network='bridge',host_or_shared_services=host,
                 blockers=blockers,warnings=warnings,current_direct_exposure=exposed,notification_services=selected,
                 notification_connected_services=connected,notification_url='http://service-hub-notify:8080/api/v1/notifications',
                 hub_availability='not_required_or_probed',token_required='Separate per-service Hub token in secret/environment settings; never paste into chat.')

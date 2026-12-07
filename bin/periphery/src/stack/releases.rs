@@ -185,7 +185,7 @@ pub async fn restore(stack: &Stack, version: &str) -> anyhow::Result<(StackRelea
     let mut snapshot = root.join(format!("{}.json", entry.release.sequence));
     if !snapshot.is_file() { bail!("Retained Compose snapshot is missing"); }
     // Preserve immutable images and historical ports, but enforce current ingress policy.
-    if stack.config.gateway_only || !stack.config.hub_notify_services.is_empty() {
+    { // History cannot restore direct host-port exposure.
         let mut current = stack.clone(); current.config.port_overrides.clear();
         let (config, path) = super::ports::apply(&current, &std::fs::read_to_string(&snapshot)?)?;
         super::network::prepare(&current, &config).await?;

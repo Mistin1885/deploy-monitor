@@ -58,7 +58,8 @@ nohup bash servicemonitor/cicd.local.sh runner > servicemonitor/cicd-runner.log 
 
 The runner is not installed as a system service and does not start after a reboot.
 The terminal prints `Host runner ready` when ready. Only one runner can start.
-It accepts only `deploy` and `cleanup` requests for this checkout, with an exact
+It accepts `deploy`, `cleanup`, read-only `audit-network`, and explicitly requested
+`migrate-network` operations for this checkout, with an exact
 Git revision and source-content fingerprint. It never executes command strings
 provided by request files. It requires a local Unix-socket Docker endpoint.
 
@@ -162,3 +163,12 @@ reloaded automatically between jobs, never during a live build.
 
 AWS EC2 cloud execution is removed from this LAN fork. Legacy records remain
 readable but cannot launch instances or be created/updated as AWS builders.
+
+## Network policy migration
+
+See [PORTAL.md](PORTAL.md). `request-network-audit` inventories only.
+`request-network-migration` uses the reviewed source-versioned plan; it does not
+build, prune, import workloads or execute arbitrary request commands. Run it only
+after the policy release has passed normal deployment verification. Both operations
+retain source fingerprints and the shared deployment lock. Migration journals and
+private backups stay in the individual run directory.

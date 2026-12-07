@@ -56,6 +56,7 @@ pub fn apply(stack: &Stack, config: &str) -> anyhow::Result<(String, PathBuf)> {
     let mut document = rewrite(config, &stack.config.port_overrides)?;
     super::network::rewrite(stack, &mut document)?;
     let resolved = serde_yaml_ng::to_string(&document)?;
+    rewrite(&resolved, &[])?;
     // The generated document may contain secrets; keep it private and outside the Git checkout.
     let root = periphery_config().root_directory.join("port-overrides").join(&stack.id);
     std::fs::create_dir_all(&root)?;

@@ -1,0 +1,67 @@
+{
+  "scope": "reviewed-deployments-only",
+  "deployments": [
+    {
+      "id": "6b0e2412050d72a686144a20",
+      "name": "guide-demo-stack",
+      "config_fingerprint": "c84fa8f168fe1653e3cf9da09dae4bc90df740267697c15a21305dd9ede97f26",
+      "project": "guide-demo-stack",
+      "container_ids": [
+        "a46c3e006c80d28df87691d60e76fb441ee4e57277a97328eec84d59bb36a80e",
+        "8ab7c58ec21820ef71fd76ac8a9a19cd9e4fc6b071b7ff96dad9b5fc3e520e87"
+      ],
+      "release_version": null,
+      "http_ports": [
+        19120
+      ]
+    },
+    {
+      "id": "6b12691efd238b89769c0270",
+      "name": "script-demo-python-cli",
+      "config_fingerprint": "bfcca5a0f4e894042dcda341ef020c6f16cab4671f1a61ee80ede5b674652e3c",
+      "project": "script-demo-python-cli",
+      "container_ids": [
+        "27d81c6a238a51d33646eb479a4569712d60ffffe5870bde266b1fdcbeac24e8"
+      ],
+      "release_version": "1.0.1",
+      "http_ports": [
+        18792
+      ]
+    },
+    {
+      "id": "6b127240f9ba2414c743dd56",
+      "name": "script-demo-toolbox",
+      "config_fingerprint": "b6355a9164469a7fc0b75203a16bc8ce654d316ebb3f054bfd8b46fc9762dd62",
+      "project": "script-demo-toolbox",
+      "container_ids": [
+        "605c02fc6417e2faf6cf1b7dde6efa2b10d6e22b72b0490d8211e4f189302f4d"
+      ],
+      "release_version": "1.0.0",
+      "http_ports": [
+        18793
+      ]
+    },
+    {
+      "id": "6b12652ffac752831645217f",
+      "name": "script-setup-review",
+      "config_fingerprint": "162e140dda6ad745914d23126ba4996d9d5ed0be230e6a5eb1d05126eb4ab0c7",
+      "project": "script-setup-review",
+      "container_ids": [],
+      "release_version": null,
+      "http_ports": []
+    },
+    {
+      "id": "6b11186e02c1e3792512860a",
+      "name": "stack-demo-no-deploy",
+      "config_fingerprint": "b6f130701a832d7813874b0106d2fbbc46b13f74d2c46c3f76bbc2b0c131e946",
+      "project": "stack-demo-no-deploy",
+      "container_ids": [
+        "4d6fff6237d7c5b8b6eb04450b44eb379db0d71096a170449f2cb30f975c3fad"
+      ],
+      "release_version": "1.0.0",
+      "http_ports": [
+        18081
+      ]
+    }
+  ]
+}

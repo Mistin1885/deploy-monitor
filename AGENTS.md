@@ -64,14 +64,15 @@
   restoration with restoring database contents or bind-mounted host files.
 - Management-platform LAN ingress allows actual loopback / 10.255.0.0/16 peers only. Do not trust
   client forwarding headers or mount incoming webhook handlers. Keep local API docs.
-  The legacy service-integration exception is GET/HEAD `/api/deployments/links`:
+  The authenticated service-integration exceptions must remain accessible to same-host services regardless of host/bridge placement. The legacy exception is GET/HEAD `/api/deployments/links`:
   allow container/service peers, but always require an enabled admin account's
   existing API-key or session authentication. Do not extend this exception to
   other paths or methods except the explicitly authorized GET/HEAD `/api/portal/catalog`,
   which requires the dedicated `portal:read` bearer token. Pin both upstream URIs.
   This restriction does not apply to deployed services or generated Gradio apps.
-  They must accept normal published-port and Cloudflared/reverse-proxy connections;
-  the user manages their access controls and publication separately.
+  Managed Stack deployments bind host ports to loopback for the future gateway;
+  container listeners still accept normal bridge/reverse-proxy connections.
+  Host ports 9000–9100 are reserved. Never weaken this policy for public routes.
 - Before reporting completion, distinguish local build checks, host Docker build
   and running-browser verification. The Chinese HTML guide must use real screenshots.
 
@@ -128,5 +129,7 @@
 ## Service Hub integration
 
 - Read `servicemonitor/PORTAL.md` for the optional, pull-only integration. No Hub outage may fail a deployment or generate user-facing errors.
-- New managed deployments use bridge networking and loopback-only published ports. Preserve legacy bindings until explicitly reviewed and redeployed. Host networking belongs to the separate gateway, not arbitrary applications.
+- All managed Stack Deploy/History/Run operations enforce bridge networking and loopback-only published ports, regardless of legacy metadata. Isolated network_mode none without ports/notifications is allowed. Preserve legacy bindings until explicitly reviewed and redeployed. Host networking belongs to the separate gateway, not arbitrary applications.
 - Selected services may join the internal notification network; never publish its receiver port or make Hub availability a startup dependency.
+
+- The currently authorized migration covers only the five IDs in `servicemonitor/network-migration-plan.json`. Do not import, restart or modify other application projects. Preserve the undeployed review resource.

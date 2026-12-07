@@ -621,7 +621,7 @@ impl Resolve<crate::api::Args> for ComposeUp {
         return Ok(res);
       }
 
-      if !stack.config.port_overrides.is_empty() || stack.config.gateway_only || !stack.config.hub_notify_services.is_empty() {
+      { // Always enforce platform network policy, including legacy records.
         match crate::stack::ports::apply(&stack, &config_log.stdout) {
           Ok((config, path)) => {
             if let Err(error) = crate::stack::network::prepare(&stack, &config).await {
@@ -878,6 +878,7 @@ impl Resolve<crate::api::Args> for ComposeExecution {
     args: &crate::api::Args,
   ) -> anyhow::Result<Log> {
     let ComposeExecution { project, command } = self;
+    crate::stack::network::check_project(&project, &command).await?;
     let docker_compose = docker_compose();
     let log = run_komodo_standard_command(
       "Compose Command",
@@ -962,7 +963,7 @@ impl Resolve<crate::api::Args> for ComposeRun {
 
     let docker_compose = docker_compose();
 
-    let file_args = if stack.config.file_paths.is_empty() {
+    let mut file_args = if stack.config.file_paths.is_empty() {
       String::from("compose.yaml")
     } else {
       stack.config.file_paths.join(" -f ")
@@ -974,6 +975,13 @@ impl Resolve<crate::api::Args> for ComposeRun {
     )?;
 
     let project_name = stack.project_name(true);
+    let config_command = format!("{docker_compose} -p {project_name} -f {file_args}{env_file_args} config");
+    let config = run_komodo_standard_command("Resolve network policy", config_command,
+        CommandOptions::default().path(run_directory.as_path())).await;
+    if !config.success { return Ok(Log::error("Network policy", "Could not resolve Compose; check the source before running services".into())); }
+    let (resolved, path) = crate::stack::ports::apply(&stack, &config.stdout)?;
+    crate::stack::network::prepare(&stack, &resolved).await?;
+    file_args = escape(path.to_string_lossy()).to_string();
 
     // Comes straight off the request and interpolated into a
     // command string which is handed to `bash -c`, so must be escaped.

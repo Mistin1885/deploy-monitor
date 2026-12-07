@@ -176,6 +176,17 @@ class Pipeline:
                     "docker", "context", "inspect", "--format", '{{.Endpoints.docker.Host}}'])
                 if not endpoint.startswith("unix://"):
                     raise RuntimeError("CI/CD cleanup requires a local Unix-socket Docker endpoint")
+                if action == "migrate-network":
+                    # Fixed implementation and source-versioned plan; no arbitrary host commands.
+                    self.record("migrate-network")
+                    self.command(["python3", str(D / "network_migration.py"), "--output", str(self.run_dir / "network-migration.json")], monitor_source=True)
+                    self.record("complete", result="passed")
+                    return 0
+                if action == "audit-network":
+                    self.record("audit-network")
+                    self.command(["python3", str(D / "network_audit.py"), "--output", str(self.run_dir / "network-audit.json")])
+                    self.record("complete", result="passed")
+                    return 0
                 root = capture(["docker", "info", "--format", "{{.DockerRootDir}}"])
                 if root and Path(root).exists():
                     self.disk_paths.append(Path(root))
@@ -246,7 +257,7 @@ def request(action):
 def validate_request(data):
     if set(data) != {"id", "action", "source", "created"}:
         raise RuntimeError("Invalid request fields")
-    if not re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{8}", data["id"]) or data["action"] not in ("deploy", "cleanup"):
+    if not re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{8}", data["id"]) or data["action"] not in ("deploy", "cleanup", "audit-network", "migrate-network"):
         raise RuntimeError("Invalid request action or ID")
     if not isinstance(data["created"], (int, float)) or not 0 <= time.time() - data["created"] <= 3600:
         raise RuntimeError("Request expired; submit again")
@@ -260,7 +271,7 @@ def runner(args):
         capture(["docker", "info", "--format", "{{.ServerVersion}}"])
         if (STATE / "processing.json").exists():
             raise RuntimeError("Interrupted request found. Review its status/log, then remove .cicd/processing.json before restarting")
-        print("Host runner ready. Only this checkout's deploy/cleanup requests are accepted. Ctrl+C stops it.", flush=True)
+        print("Host runner ready. Only this checkout's fixed deploy/cleanup/network-audit/reviewed-migration operations are accepted. Ctrl+C stops it.", flush=True)
         while True:
             # Reload only between jobs. A live build always keeps its original policy.
             # File descriptors are close-on-exec, so the new runner reacquires its lock.
@@ -342,7 +353,7 @@ def main():
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, terminate)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["deploy", "cleanup", "request", "request-cleanup", "runner", "restart-runner", "status", "plan"])
+    parser.add_argument("command", choices=["deploy", "cleanup", "request", "request-cleanup", "request-network-audit", "audit-network", "request-network-migration", "migrate-network", "runner", "restart-runner", "status", "plan"])
     parser.add_argument("--min-free-gb", type=int, default=40)
     parser.add_argument("--reserve-gb", type=int, default=5)
     args = parser.parse_args()
@@ -359,8 +370,8 @@ def main():
             if path.exists():
                 print(f"{name}: {path.read_text()}")
         print(f"Logs: {STATE / 'runs'}")
-    elif args.command in ("request", "request-cleanup"):
-        request("deploy" if args.command == "request" else "cleanup")
+    elif args.command in ("request", "request-cleanup", "request-network-audit", "request-network-migration"):
+        request({"request":"deploy", "request-cleanup":"cleanup", "request-network-audit":"audit-network", "request-network-migration":"migrate-network"}[args.command])
     elif args.command == "runner":
         runner(args)
     elif args.command == "restart-runner":
