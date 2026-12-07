@@ -2521,7 +2521,7 @@
             "string",
             "null"
           ],
-          "description": "Gateway only: confirmed running loopback binding on the same host. Nginx requires Linux host networking. Null if stopped, ambiguous, exposed, unknown or unconfigured. Never use in an end-user browser."
+          "description": "Service Hub integration only: confirmed running loopback binding on the same host, independent of public domain configuration. Null if disabled, stopped, ambiguous, exposed or unknown. Nginx requires Linux host networking. May be used for explicit same-host local-admin preview only; never publish loopback URLs to remote end-user browsers."
         },
         "route_status": {
           "type": "string",

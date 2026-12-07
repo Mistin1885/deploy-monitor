@@ -49,7 +49,10 @@ fn endpoint_view(ep: &komodo_client::entities::stack::PortalEndpoint, services: 
     let status = if !enabled { "disabled" } else if domain.is_none() { "domain_not_configured" } else if url.is_none() { "needs_configuration" }
         else if unsafe_ports || host_network { "unsafe_network" } else if !running { "unavailable" }
         else if loopback.len() != 1 { "no_loopback_binding" } else { "ready_for_gateway" };
-    let upstream = (status == "ready_for_gateway").then(|| format!("{}://127.0.0.1:{}", ep.scheme, loopback[0].public_port.unwrap()));
+    // Transport readiness is independent of DNS/publication configuration. Hub may
+    // offer an explicit local-admin preview before a public domain is configured.
+    let upstream = (enabled && !unsafe_ports && !host_network && running && loopback.len() == 1)
+        .then(|| format!("{}://127.0.0.1:{}", ep.scheme, loopback[0].public_port.unwrap()));
     json!({"endpoint_id":ep.endpoint_id,"name":ep.name,"service":ep.service,"target_port":ep.target_port,"scheme":ep.scheme,"subdomain":ep.subdomain,"access_mode":ep.access_mode,"primary":ep.primary,"public_url":url,"upstream_url":upstream,"route_status":status,"health_status":"unknown","external_verification":"not_performed"})
 }
 async fn item(stack: Stack, deployed_at: i64) -> Value {
@@ -89,6 +92,25 @@ mod tests {
         let mut h=HeaderMap::new(); assert!(!valid_token(&h,""));
         let token="a".repeat(64); h.insert("authorization",format!("Bearer {token}").parse().unwrap());
         assert!(valid_token(&h,&token)); assert!(!valid_token(&h,&"b".repeat(64)));
+    }
+    #[test] fn catalog_local_upstream_does_not_require_a_public_domain() {
+        let ep=PortalEndpoint{scheme:"http".into(),subdomain:"report".into(),service:"web".into(),target_port:80,..Default::default()};
+        let mut services=vec![StackService{service:"web".into(),container:Some(ContainerListItem{state:ContainerStateStatusEnum::Running,ports:vec![Port{private_port:80,public_port:Some(18080),typ:PortTypeEnum::TCP,ip:Some("127.0.0.1".into())}],..Default::default()}),..Default::default()}];
+        let view=endpoint_view(&ep,&services,None,true,false);
+        assert_eq!(view["upstream_url"],"http://127.0.0.1:18080");
+        assert_eq!(view["route_status"],"domain_not_configured");
+        assert!(view["public_url"].is_null());
+        assert!(endpoint_view(&ep,&services,None,false,false)["upstream_url"].is_null());
+        assert!(endpoint_view(&ep,&services,None,true,true)["upstream_url"].is_null());
+        assert!(endpoint_view(&ep,&[],None,true,false)["upstream_url"].is_null());
+        services[0].container.as_mut().unwrap().network_mode=Some("host".into());
+        assert!(endpoint_view(&ep,&services,None,true,false)["upstream_url"].is_null());
+        services[0].container.as_mut().unwrap().network_mode=None;
+        services[0].container.as_mut().unwrap().state=ContainerStateStatusEnum::Exited;
+        assert!(endpoint_view(&ep,&services,None,true,false)["upstream_url"].is_null());
+        services[0].container.as_mut().unwrap().state=ContainerStateStatusEnum::Running;
+        services[0].container.as_mut().unwrap().ports[0].ip=Some("0.0.0.0".into());
+        assert!(endpoint_view(&ep,&services,None,true,false)["upstream_url"].is_null());
     }
     #[test] fn catalog_never_routes_stopped_or_exposed_containers() {
         let ep=PortalEndpoint{scheme:"http".into(),subdomain:"report".into(),service:"web".into(),target_port:80,..Default::default()};

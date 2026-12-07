@@ -54,6 +54,9 @@ Portal-only fields are annotated in Rust types and local OpenAPI `/docs`:
 - `public_url`: `https://<subdomain>.<PORTAL_BASE_DOMAIN>`, not external verification.
 - `upstream_url`: only a confirmed running IPv4 loopback host binding for the
   selected endpoint; null when disabled, stopped, unknown, ambiguous or exposed.
+  Independent of public domain configuration: a valid local binding is returned
+  even while `public_url=null` and `route_status=domain_not_configured`. This lets
+  Hub support an explicit local-admin preview without inventing a public domain.
 - `gateway_only`: compatibility metadata. Mandatory policy is applied at Deploy/restore even for legacy false records; false writes are rejected. Not proof about old containers.
 - `hub_notify_services`: opt-in services attached to internal notification network.
 
