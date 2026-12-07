@@ -1,0 +1,2301 @@
+{
+  "paths": {
+    "/user": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Read the authenticated user profile",
+        "description": "Read the authenticated user profile. Secret fields are removed.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        }
+      }
+    },
+    "/version": {
+      "get": {
+        "tags": [
+          "Platform"
+        ],
+        "summary": "Read the running application version",
+        "description": "Read the running application version.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Plain-text version string."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        }
+      }
+    },
+    "/access/status": {
+      "get": {
+        "tags": [
+          "Accounts & groups"
+        ],
+        "summary": "Read group policy, permitted pages and current memberships",
+        "description": "Read group policy, permitted pages and current memberships.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        }
+      }
+    },
+    "/access/targets": {
+      "get": {
+        "tags": [
+          "Accounts & groups"
+        ],
+        "summary": "List servers the current user can attach to deployments",
+        "description": "List servers the current user can attach to deployments.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        }
+      }
+    },
+    "/access/git-accounts": {
+      "get": {
+        "tags": [
+          "Accounts & groups"
+        ],
+        "summary": "List allowed GitHub account names and write grants; never tokens",
+        "description": "List allowed GitHub account names and write grants; never tokens.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        }
+      }
+    },
+    "/access/migration": {
+      "get": {
+        "tags": [
+          "Accounts & groups"
+        ],
+        "summary": "Preview the existing-resource group migration; administrator only",
+        "description": "Preview the existing-resource group migration; administrator only.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Accounts & groups"
+        ],
+        "summary": "Activate a reviewed group migration",
+        "description": "Activate a reviewed group migration. Administrator only; use the snapshot returned by GET /access/migration.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "snapshot": {
+                    "type": "string"
+                  },
+                  "confirmation": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "snapshot",
+                  "confirmation"
+                ]
+              },
+              "example": {
+                "snapshot": "SNAPSHOT_FROM_PREVIEW",
+                "confirmation": "ENABLE GROUP ACCESS"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/access/resource": {
+      "post": {
+        "tags": [
+          "Accounts & groups"
+        ],
+        "summary": "Read resource access and ownership",
+        "description": "Read resource access and ownership.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "target": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "id"
+                    ]
+                  }
+                },
+                "required": [
+                  "target"
+                ]
+              },
+              "example": {
+                "target": {
+                  "type": "Stack",
+                  "id": "DEPLOYMENT_ID"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/access/ports": {
+      "post": {
+        "tags": [
+          "Deployments"
+        ],
+        "summary": "Inspect authorized port usage; does not reserve a port",
+        "description": "Inspect authorized port usage; does not reserve a port.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "target": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "id"
+                    ]
+                  }
+                },
+                "required": [
+                  "target"
+                ]
+              },
+              "example": {
+                "target": {
+                  "type": "Stack",
+                  "id": "DEPLOYMENT_ID"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/access/grant": {
+      "post": {
+        "tags": [
+          "Accounts & groups"
+        ],
+        "summary": "Grant a group resource access",
+        "description": "Grant a group resource access. Confirmation must match the resource name; owner changes require administration.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "target": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "id"
+                    ]
+                  },
+                  "group_id": {
+                    "type": "string"
+                  },
+                  "permission": {
+                    "type": "object",
+                    "properties": {
+                      "level": {
+                        "type": "string"
+                      },
+                      "specific": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "level",
+                      "specific"
+                    ]
+                  },
+                  "owner": {
+                    "type": "boolean"
+                  },
+                  "confirmation": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "target",
+                  "group_id",
+                  "permission",
+                  "confirmation"
+                ]
+              },
+              "example": {
+                "target": {
+                  "type": "Stack",
+                  "id": "DEPLOYMENT_ID"
+                },
+                "group_id": "GROUP_ID",
+                "permission": {
+                  "level": "Read",
+                  "specific": [
+                    "Logs"
+                  ]
+                },
+                "owner": false,
+                "confirmation": "team-website"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/access/group": {
+      "post": {
+        "tags": [
+          "Accounts & groups"
+        ],
+        "summary": "Update a group policy",
+        "description": "Update a group policy. Administrator only; confirmation must match the group name.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "create": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "owned": {
+                    "type": "object",
+                    "properties": {
+                      "level": {
+                        "type": "string"
+                      },
+                      "specific": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "level",
+                      "specific"
+                    ]
+                  },
+                  "git_accounts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "git_write_accounts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "confirmation": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "create",
+                  "owned",
+                  "confirmation"
+                ]
+              },
+              "example": {
+                "id": "GROUP_ID",
+                "create": [
+                  "Stack"
+                ],
+                "owned": {
+                  "level": "Write",
+                  "specific": [
+                    "Logs",
+                    "Inspect",
+                    "Attach"
+                  ]
+                },
+                "git_accounts": [
+                  "GITHUB_ACCOUNT"
+                ],
+                "git_write_accounts": [],
+                "confirmation": "GROUP_NAME"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/access/pages": {
+      "post": {
+        "tags": [
+          "Accounts & groups"
+        ],
+        "summary": "Update page access for a group",
+        "description": "Update page access for a group. Administrator only.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "pages": {
+                    "type": "object",
+                    "properties": {
+                      "Dashboard": {
+                        "type": "string"
+                      },
+                      "Containers": {
+                        "type": "string"
+                      },
+                      "Terminals": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "Dashboard",
+                      "Containers",
+                      "Terminals"
+                    ]
+                  },
+                  "confirmation": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "pages",
+                  "confirmation"
+                ]
+              },
+              "example": {
+                "id": "GROUP_ID",
+                "pages": {
+                  "Dashboard": "Read",
+                  "Containers": "Read",
+                  "Terminals": "None"
+                },
+                "confirmation": "GROUP_NAME"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/access/effective": {
+      "post": {
+        "tags": [
+          "Accounts & groups"
+        ],
+        "summary": "Inspect effective permissions",
+        "description": "Inspect effective permissions. Reading another user requires administration.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "user_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "user_id"
+                ]
+              },
+              "example": {
+                "user_id": "USER_ID"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/terminal/execute": {
+      "post": {
+        "tags": [
+          "Terminals"
+        ],
+        "summary": "Execute a command in an authorized terminal",
+        "description": "Execute a command in an authorized terminal. Requires terminal access and returns a streamed response.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Streaming command output, not a JSON object."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "target": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string"
+                      },
+                      "params": {
+                        "type": "object",
+                        "properties": {
+                          "server": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "server"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "params"
+                    ]
+                  },
+                  "command": {
+                    "type": "string"
+                  },
+                  "terminal": {
+                    "type": "string"
+                  },
+                  "init": {
+                    "type": "object",
+                    "properties": {
+                      "command": {
+                        "type": "string"
+                      },
+                      "recreate": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "command",
+                      "recreate"
+                    ]
+                  }
+                },
+                "required": [
+                  "target",
+                  "command"
+                ]
+              },
+              "example": {
+                "target": {
+                  "type": "Server",
+                  "params": {
+                    "server": "SERVER_ID"
+                  }
+                },
+                "command": "pwd",
+                "terminal": "TERMINAL_NAME",
+                "init": {
+                  "command": "bash",
+                  "recreate": "Never"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/status": {
+      "get": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "Read model availability and your current budget",
+        "description": "Read model availability and your current budget. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        }
+      }
+    },
+    "/ai/sessions": {
+      "get": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "List your saved conversations",
+        "description": "List your saved conversations. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        }
+      }
+    },
+    "/ai/sessions/{session}": {
+      "get": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "Read your conversation, reviews and tasks",
+        "description": "Read your conversation, reviews and tasks. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "parameters": [
+          {
+            "name": "session",
+            "in": "path",
+            "required": true,
+            "description": "ID returned by the preceding API call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/ai/admin/config": {
+      "get": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "Read assistant settings without the saved API key; administrator only",
+        "description": "Read assistant settings without the saved API key; administrator only. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "Save assistant configuration; administrator only",
+        "description": "Save assistant configuration; administrator only. Test changed model credentials successfully before enabling. Omit api_key to retain the stored key. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "provider": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "api_key": {
+                    "type": "string"
+                  },
+                  "default_limit": {
+                    "type": "integer"
+                  },
+                  "task_limit": {
+                    "type": "integer"
+                  },
+                  "max_output": {
+                    "type": "integer"
+                  },
+                  "max_calls": {
+                    "type": "integer"
+                  },
+                  "debug_attempts": {
+                    "type": "integer"
+                  },
+                  "auto_debug": {
+                    "type": "boolean"
+                  }
+                },
+                "required": []
+              },
+              "example": {
+                "enabled": false,
+                "provider": "openai",
+                "model": "YOUR_TOOL_CALLING_MODEL",
+                "api_key": "YOUR_MODEL_API_KEY",
+                "default_limit": 1000000,
+                "task_limit": 200000,
+                "max_output": 4096,
+                "max_calls": 24,
+                "debug_attempts": 2,
+                "auto_debug": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/admin/usage": {
+      "get": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "Read this month\u2019s per-user usage; administrator only",
+        "description": "Read this month\u2019s per-user usage; administrator only. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        }
+      }
+    },
+    "/ai/admin/usage/all": {
+      "get": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "Read all-time per-user usage; administrator only",
+        "description": "Read all-time per-user usage; administrator only. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        }
+      }
+    },
+    "/ai/preferences": {
+      "post": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "Set your remaining-budget warning threshold from 0 to 100; zero disables warnings",
+        "description": "Set your remaining-budget warning threshold from 0 to 100; zero disables warnings. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "threshold": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "threshold"
+                ]
+              },
+              "example": {
+                "threshold": 25
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/chat": {
+      "post": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "Start or continue a conversation",
+        "description": "Start or continue a conversation. Returns a session and asynchronous task; poll GET /ai/sessions/{session}. Proposals require separate confirmation. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string"
+                  },
+                  "session": {
+                    "type": "string"
+                  },
+                  "stack": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "message"
+                ]
+              },
+              "example": {
+                "message": "Inspect owner/repository and prepare a deployment proposal.",
+                "session": "SESSION_ID",
+                "stack": "DEPLOYMENT_ID"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/tasks/{task}/cancel": {
+      "post": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "Stop further model rounds",
+        "description": "Stop further model rounds. An already submitted platform job continues. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": []
+              },
+              "example": {}
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "required": true,
+            "description": "ID returned by the preceding API call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/ai/actions/{action}/confirm": {
+      "post": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "Execute a reviewed, unexpired action once",
+        "description": "Execute a reviewed, unexpired action once. Confirmation must exactly match the proposed deployment name. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirm_text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "confirm_text"
+                ]
+              },
+              "example": {
+                "confirm_text": "team-website"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "description": "ID returned by the preceding API call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/ai/drafts/{draft}/plan": {
+      "post": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "Prepare a reviewed file-save action",
+        "description": "Prepare a reviewed file-save action. mode is platform or repo; repo requires Git write access. Does not save or deploy yet. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "mode"
+                ]
+              },
+              "example": {
+                "mode": "platform"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "draft",
+            "in": "path",
+            "required": true,
+            "description": "ID returned by the preceding API call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/ai/ports/plan": {
+      "post": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "Prepare a port override review",
+        "description": "Prepare a port override review. Does not save settings or deploy. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session": {
+                    "type": "string"
+                  },
+                  "stack": {
+                    "type": "string"
+                  },
+                  "service": {
+                    "type": "string"
+                  },
+                  "target": {
+                    "type": "integer"
+                  },
+                  "published": {
+                    "type": "integer"
+                  },
+                  "protocol": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session",
+                  "stack",
+                  "service",
+                  "target",
+                  "published",
+                  "protocol"
+                ]
+              },
+              "example": {
+                "session": "SESSION_ID",
+                "stack": "DEPLOYMENT_ID",
+                "service": "web",
+                "target": 8080,
+                "published": 18080,
+                "protocol": "tcp"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/script-selections/{selection}/confirm": {
+      "post": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "Confirm the exact offered tools and default entry",
+        "description": "Confirm the exact offered tools and default entry. Does not create or deploy a service. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "selected": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "default_tool": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "selected",
+                  "default_tool"
+                ]
+              },
+              "example": {
+                "selected": [
+                  "csv-report"
+                ],
+                "default_tool": "csv-report"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "selection",
+            "in": "path",
+            "required": true,
+            "description": "ID returned by the preceding API call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/ai/recovery/pull-retry": {
+      "post": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "Inspect the latest branch revision after repository fixes",
+        "description": "Inspect the latest branch revision after repository fixes. An unchanged commit does not start an AI retry; this endpoint never deploys. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "session",
+                  "message"
+                ]
+              },
+              "example": {
+                "session": "SESSION_ID",
+                "message": "RECOVERY_MESSAGE_ID"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/admin/test": {
+      "post": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "Test model authentication and a tool-call round trip; administrator only",
+        "description": "Test model authentication and a tool-call round trip; administrator only. Makes model requests and records usage. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  },
+                  "provider": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "api_key": {
+                    "type": "string"
+                  },
+                  "default_limit": {
+                    "type": "integer"
+                  },
+                  "task_limit": {
+                    "type": "integer"
+                  },
+                  "max_output": {
+                    "type": "integer"
+                  },
+                  "max_calls": {
+                    "type": "integer"
+                  },
+                  "debug_attempts": {
+                    "type": "integer"
+                  },
+                  "auto_debug": {
+                    "type": "boolean"
+                  }
+                },
+                "required": []
+              },
+              "example": {
+                "enabled": false,
+                "provider": "openai",
+                "model": "YOUR_TOOL_CALLING_MODEL",
+                "api_key": "YOUR_MODEL_API_KEY",
+                "default_limit": 1000000,
+                "task_limit": 200000,
+                "max_output": 4096,
+                "max_calls": 24,
+                "debug_attempts": 2,
+                "auto_debug": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/admin/users/{user}": {
+      "post": {
+        "tags": [
+          "AI Assistant"
+        ],
+        "summary": "Set an individual assistant allowance; administrator only",
+        "description": "Set an individual assistant allowance; administrator only. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "limit": {
+                    "type": "integer"
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "limit",
+                  "enabled"
+                ]
+              },
+              "example": {
+                "limit": 1000000,
+                "enabled": true
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "user",
+            "in": "path",
+            "required": true,
+            "description": "ID returned by the preceding API call.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/ai/scripts/inspect": {
+      "post": {
+        "tags": [
+          "Script Web Apps"
+        ],
+        "summary": "Inspect a GitHub source revision without executing repository code",
+        "description": "Inspect a GitHub source revision without executing repository code. Use stack for an existing deployment, or repo / branch / account for a new one. Returns an inspection ID. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "repo": {
+                    "type": "string"
+                  },
+                  "branch": {
+                    "type": "string"
+                  },
+                  "account": {
+                    "type": "string"
+                  },
+                  "stack": {
+                    "type": "string"
+                  }
+                },
+                "required": []
+              },
+              "example": {
+                "repo": "owner/repository",
+                "branch": "main",
+                "account": "GITHUB_ACCOUNT",
+                "stack": ""
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/scripts/analyze": {
+      "post": {
+        "tags": [
+          "Script Web Apps"
+        ],
+        "summary": "Statically analyze a Python or Bash entry in an unexpired inspection",
+        "description": "Statically analyze a Python or Bash entry in an unexpired inspection. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "inspection": {
+                    "type": "string"
+                  },
+                  "entry": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "inspection",
+                  "entry"
+                ]
+              },
+              "example": {
+                "inspection": "INSPECTION_ID",
+                "entry": "main.py"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/scripts/command": {
+      "post": {
+        "tags": [
+          "Script Web Apps"
+        ],
+        "summary": "Parse one Python or Bash command",
+        "description": "Parse one Python or Bash command. Does not execute it. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "command": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "command"
+                ]
+              },
+              "example": {
+                "command": "python main.py --name Ada"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/scripts/validate": {
+      "post": {
+        "tags": [
+          "Script Web Apps"
+        ],
+        "summary": "Validate script settings and apply defaults; no model call",
+        "description": "Validate script settings and apply defaults; no model call. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "config": {
+                    "$ref": "#/components/schemas/ScriptWebApp"
+                  }
+                },
+                "required": [
+                  "config"
+                ]
+              },
+              "example": {
+                "config": {
+                  "title": "Example tools",
+                  "no_dependencies": true,
+                  "tools": [
+                    {
+                      "id": "greet",
+                      "title": "Greeting",
+                      "language": "python",
+                      "mode": "function",
+                      "entry": "main.py",
+                      "function": "greet",
+                      "inputs": [
+                        {
+                          "name": "name",
+                          "label": "Name",
+                          "kind": "text",
+                          "required": true
+                        }
+                      ],
+                      "outputs": []
+                    }
+                  ],
+                  "default_tool": "greet"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/scripts/prepare": {
+      "post": {
+        "tags": [
+          "Script Web Apps"
+        ],
+        "summary": "Generate reviewed container and Gradio files from an inspected source; no model call, source modification or deployment",
+        "description": "Generate reviewed container and Gradio files from an inspected source; no model call, source modification or deployment. Uses the signed-in user session; API-key-only requests are not supported by the assistant proxy.",
+        "security": [
+          {
+            "SessionToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "inspection": {
+                    "type": "string"
+                  },
+                  "config": {
+                    "$ref": "#/components/schemas/ScriptWebApp"
+                  }
+                },
+                "required": [
+                  "inspection",
+                  "config"
+                ]
+              },
+              "example": {
+                "inspection": "INSPECTION_ID",
+                "config": {
+                  "title": "Example tools",
+                  "no_dependencies": true,
+                  "tools": [
+                    {
+                      "id": "greet",
+                      "title": "Greeting",
+                      "language": "python",
+                      "mode": "function",
+                      "entry": "main.py",
+                      "function": "greet",
+                      "inputs": [
+                        {
+                          "name": "name",
+                          "label": "Name",
+                          "kind": "text",
+                          "required": true
+                        }
+                      ],
+                      "outputs": []
+                    }
+                  ],
+                  "default_tool": "greet"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/deployments/links": {
+      "get": {
+        "tags": [
+          "Deployments"
+        ],
+        "summary": "Admin-only global deployment directory for service-to-service clients",
+        "description": "Admin-only global deployment directory for service-to-service clients. Includes all groups, without pagination, only when live running containers have TCP Link preview URLs. Uses configured Link host, otherwise the request Host hostname (forwarding headers are ignored). version is the currently deployed retained release, or null. last_updated is the later of the last successful DeployStack completion and resource metadata/config update, in UTC ISO 8601, or null. link is an array of unique URLs. Links are previews, not HTTP health checks; snapshot freshness follows the platform monitoring cache.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "All matching deployments, sorted by name. Empty array when no live links are available. No secrets or group metadata. Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "last_updated": {
+                        "type": [
+                          "string",
+                          "null"
+                        ],
+                        "format": "date-time"
+                      },
+                      "link": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "version",
+                      "last_updated",
+                      "link"
+                    ]
+                  }
+                },
+                "example": [
+                  {
+                    "name": "team-website",
+                    "version": "1.2.3",
+                    "last_updated": "2026-12-07T01:00:00.000Z",
+                    "link": [
+                      "http://10.255.1.20:18080/"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        }
+      }
+    }
+  },
+  "schemas": {
+    "ScriptWebApp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "requirements": {
+          "type": "string",
+          "description": "One repository-relative pip requirements .txt file shared by all tools, or empty plus no_dependencies=true if none are needed."
+        },
+        "no_dependencies": {
+          "type": "boolean"
+        },
+        "system_packages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "port": {
+          "type": "integer"
+        },
+        "concurrency": {
+          "type": "integer"
+        },
+        "retention_hours": {
+          "type": "integer"
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "language": {
+                "type": "string",
+                "enum": [
+                  "python",
+                  "bash"
+                ]
+              },
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "command",
+                  "function"
+                ]
+              },
+              "entry": {
+                "type": "string",
+                "description": "Exact repository-relative .py or .sh file from the confirmed selection, e.g. text_report.py. Never append :function or a command."
+              },
+              "function": {
+                "type": "string",
+                "description": "Exact confirmed function name for mode=function. Empty or omitted for commands."
+              },
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Command arguments only, excluding python/bash and the entry filename. Input/output mappings use zero-based positions in this array. Empty for functions."
+              },
+              "inputs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "label": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "text",
+                        "number",
+                        "integer",
+                        "choice",
+                        "boolean",
+                        "file"
+                      ]
+                    },
+                    "default": {},
+                    "choices": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "required": {
+                      "type": "boolean"
+                    },
+                    "argument": {
+                      "type": "integer",
+                      "description": "For command mode only: zero-based position in args to replace with this input."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "label",
+                    "kind"
+                  ]
+                }
+              },
+              "outputs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "argument": {
+                      "type": "integer"
+                    },
+                    "key": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ]
+                },
+                "description": "Only file downloads, not JSON/text fields. For command mode each output MUST include path (job-relative filename); argument optionally maps its zero-based args position. For function mode use key for the returned file-path field, omit path and argument. Simple return values are displayed automatically."
+              },
+              "timeout": {
+                "type": "integer"
+              },
+              "id": {
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "language",
+              "mode",
+              "entry"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 12
+        },
+        "default_tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title",
+        "tools",
+        "default_tool"
+      ]
+    }
+  }
+}

@@ -12,6 +12,22 @@ server {
     deny all;
     client_max_body_size 16m;
     location ^~ /listener { return 404; }
+    # Service discovery is the only ingress exception. Core still requires an
+    # enabled admin account via API key/secret or session authentication.
+    location = /api/deployments/links {
+        allow all;
+        limit_except GET { deny all; }
+        # Pin the upstream URI: normalized/encoded paths must never reach the SPA.
+        proxy_pass http://127.0.0.1:${BU18_CORE_PORT}/api/deployments/links;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header Connection "";
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_read_timeout 30s;
+    }
     location / {
         proxy_pass http://127.0.0.1:${BU18_CORE_PORT};
         proxy_http_version 1.1;

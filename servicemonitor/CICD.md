@@ -107,6 +107,10 @@ are changed by these scripts.
    `compose up -d --no-build`. No `down` or deletion of old services happens first.
 6. Run UI/API, source-label, webhook and ingress verification, then compare the
    running Core/Periphery revision labels to the requested revision.
+   The deployment-directory check uses configured bootstrap credentials when
+   available, tests a short-lived admin key from a Docker bridge, and revokes it.
+   It checks that this read-only exception does not expose the UI or other APIs.
+   Rotated credentials or 2FA produce an explicit authenticated-probe skip.
 
 No container pruning, `image prune -a`, `system prune`, volume deletion, application
 data deletion, release-history deletion or dependency-directory deletion occurs.

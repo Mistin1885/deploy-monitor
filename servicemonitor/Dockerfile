@@ -15,6 +15,9 @@ RUN --mount=type=cache,id=deploy-monitor-cargo-registry,target=/usr/local/cargo/
     cargo test --locked --release -p komodo_periphery stack:: && \
     cargo test --locked --release -p komodo_core helpers::builder::tests && \
     cargo test --locked --release -p komodo_core access::tests && \
+    cargo test --locked --release -p komodo_core auth::registration::tests && \
+    cargo test --locked --release -p komodo_core api::openapi::tests && \
+    cargo test --locked --release -p komodo_core api::deployment_links::tests && \
     cargo build --locked --release -p komodo_core -p komodo_cli -p komodo_periphery && \
     mkdir -p /out && cp target/release/core target/release/km target/release/periphery /out/
 

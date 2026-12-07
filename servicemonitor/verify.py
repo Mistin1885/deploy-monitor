@@ -17,6 +17,87 @@ def http(path,port):
     try:
         with opener.open(f'http://127.0.0.1:{port}{path}',timeout=10) as response: return response.status
     except urllib.error.HTTPError as e: return e.code
+def json_request(path, port, body=None, headers=None):
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    request=urllib.request.Request(f'http://127.0.0.1:{port}{path}',data=None if body is None else json.dumps(body).encode(),headers={'content-type':'application/json',**(headers or {})})
+    try:
+        with opener.open(request,timeout=15) as response: return response.status,json.load(response)
+    except urllib.error.HTTPError as error: return error.code,{}
+def verify_container_directory(config, port, key):
+    container=run(COMPOSE+['ps','-q','periphery'])
+    details=json.loads(run(['docker','inspect',container]))[0]
+    network_name,network=next(iter(details['NetworkSettings']['Networks'].items()))
+    probe=['docker','run','--rm','-i','--pull','never','--read-only','--cap-drop','ALL',
+           '--security-opt','no-new-privileges','--network',network_name,
+           '--add-host','host.docker.internal:host-gateway','--entrypoint','curl',
+           config['services']['periphery']['image'],'--noproxy','*','--silent',
+           '--show-error','--max-time','10','--path-as-is','--write-out','\\n%{http_code}','--config','-']
+    def request(path, method='GET', authenticated=True):
+        settings='url = '+json.dumps(f'http://host.docker.internal:{port}{path}')+'\n'
+        if authenticated:
+            settings+='header = '+json.dumps('X-Api-Key: '+key['key'])+'\n'
+            settings+='header = '+json.dumps('X-Api-Secret: '+key['secret'])+'\n'
+        if method != 'GET':
+            settings+='request = '+json.dumps(method)+'\n'
+            settings+='header = "Content-Type: application/json"\ndata = "{}"\n'
+        # Credentials travel over stdin, never Docker arguments, logs or files.
+        result=subprocess.run(probe,input=settings,text=True,capture_output=True)
+        if result.returncode:
+            raise RuntimeError(f'Container directory probe failed (curl exit {result.returncode})')
+        body,status=result.stdout.rsplit('\n',1)
+        return int(status),body
+    status,body=request('/api/deployments/links')
+    expect('Docker bridge directory with admin API key',status,200)
+    expect('Docker bridge receives directory JSON',isinstance(json.loads(body),list),True)
+    expect('Docker directory rejects missing credentials',request('/api/deployments/links',authenticated=False)[0] in (401,403),True)
+    expect('Directory rejects POST even with admin key',request('/api/deployments/links','POST')[0],403)
+    # A normalized URI must still reach the fixed API upstream, never SPA fallback.
+    status,body=request('/%61pi/deployments/links')
+    expect('Encoded directory path stays on authenticated API',status,200)
+    expect('Encoded directory path returns JSON',isinstance(json.loads(body),list),True)
+    if not network['IPAddress'].startswith('10.255.'):
+        expect('Docker admin key does not bypass UI IP restriction',request('/')[0],403)
+        expect('Docker admin key does not bypass other API IP restrictions',request('/read/ListStacks','POST')[0],403)
+        expect('Directory prefix does not expose other routes',request('/api/deployments/links/other')[0],403)
+
+def verify_directory_auth(config, port):
+    # Reuse the configured bootstrap login without printing credentials. If it has
+    # been rotated or requires 2FA, leave those protections intact and report a skip.
+    env=config['services']['core']['environment']
+    username=env.get('KOMODO_INIT_ADMIN_USERNAME')
+    password=env.get('KOMODO_INIT_ADMIN_PASSWORD')
+    if not username or not password:
+        print('SKIP: authenticated directory probe; no bootstrap login configured')
+        return
+    status,login=json_request('/auth/login/LoginLocalUser',port,{'username':username,'password':password})
+    if status != 200 or login.get('type') != 'Jwt':
+        print('SKIP: authenticated directory probe; bootstrap login unavailable or requires 2FA')
+        return
+    auth={'Authorization':login['data']['jwt']}
+    status,user=json_request('/user',port,headers=auth)
+    expect('Verification account authenticated',status,200)
+    if not user.get('admin'):
+        expect('Non-admin directory access denied',json_request('/api/deployments/links',port,headers=auth)[0],403)
+        print('SKIP: admin directory probe; bootstrap account is no longer admin')
+        return
+    def check_directory(headers):
+        status,items=json_request('/api/deployments/links',port,headers=headers)
+        expect('Authenticated deployment directory',status,200)
+        expect('Directory response is an array',isinstance(items,list),True)
+        for item in items:
+            expect('Directory exposes only basic fields',set(item),{'name','version','last_updated','link'})
+            expect('Directory link preview is nonempty',isinstance(item['link'],list) and bool(item['link']),True)
+        print(f'PASS: Directory returned {len(items)} deployments')
+    check_directory(auth)
+    # A short-lived test key proves service-to-service auth and is always revoked.
+    status,key=json_request('/auth/manage/CreateApiKey',port,{'name':'cicd-directory-'+str(time.time_ns()),'expires':int(time.time()*1000)+300000},auth)
+    expect('Temporary integration key created',status,200)
+    try:
+        check_directory({'X-Api-Key':key['key'],'X-Api-Secret':key['secret']})
+        verify_container_directory(config,port,key)
+        expect('Invalid API secret rejected',json_request('/api/deployments/links',port,headers={'X-Api-Key':key['key'],'X-Api-Secret':'invalid-test-secret'})[0] in (401,403),True)
+    finally:
+        expect('Temporary integration key revoked',json_request('/auth/manage/DeleteApiKey',port,{'key':key['key']},auth)[0],200)
 try:
     config=json.loads(run(COMPOSE+['config','--format','json']))
     port=int(config['services']['gateway']['environment']['BU18_PORT'])
@@ -33,6 +114,18 @@ try:
         time.sleep(2)
     expect('Local UI',http('/',port),200)
     expect('Local API reference',http('/docs',port),200)
+    status,spec=json_request('/docs/openapi.json',port)
+    expect('Local OpenAPI JSON',status,200)
+    expect('Deployment directory documented','/api/deployments/links' in spec['paths'],True)
+    expect('Legacy and signup docs excluded',any('Swarm' in path or 'SignUp' in path or path.endswith('/CreateBuild') for path in spec['paths']),False)
+    for target_port in (port,core_port):
+        expect('Direct public signup blocked',json_request('/auth/login/SignUpLocalUser',target_port,{})[0],403)
+        expect('Tagged public signup blocked',json_request('/auth/login',target_port,{'type':'SignUpLocalUser','params':{}})[0],403)
+        expect('Deployment directory requires authentication',http('/api/deployments/links',target_port) in (401,403),True)
+    status,options=json_request('/auth/login/GetLoginOptions',port,{})
+    expect('Login options available',status,200)
+    expect('Sign up hidden by login options',options.get('registration_disabled'),True)
+    verify_directory_auth(config,port)
     if http('/ai/status',port) not in (401,403): raise RuntimeError('Assistant must reject unauthenticated requests')
     print('PASS: Assistant requires authentication')
     expect('Webhook blocked at gateway',http('/listener/github/stack/test/deploy',port),404)

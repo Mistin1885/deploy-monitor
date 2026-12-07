@@ -44,6 +44,7 @@ use crate::{
 };
 
 mod api_key;
+pub mod registration;
 
 pub mod middleware;
 
@@ -202,22 +203,12 @@ impl AuthImpl for KomodoAuthImpl {
   }
 
   fn registration_disabled(&self) -> bool {
-    core_config().disable_user_registration
+    true
   }
 
-  fn local_registration_disabled(&self) -> bool {
-    let config = core_config();
-    config
-      .disable_local_user_registration
-      .unwrap_or(config.disable_user_registration)
-  }
+  fn local_registration_disabled(&self) -> bool { true }
 
-  fn oidc_registration_disabled(&self) -> bool {
-    let config = core_config();
-    config
-      .disable_oidc_user_registration
-      .unwrap_or(config.disable_user_registration)
-  }
+  fn oidc_registration_disabled(&self) -> bool { true }
 
   fn validate_username(
     &self,
@@ -385,35 +376,11 @@ impl AuthImpl for KomodoAuthImpl {
 
   fn sign_up_oidc_user(
     &self,
-    username: String,
-    subject: SubjectIdentifier,
-    no_users_exist: bool,
+    _username: String,
+    _subject: SubjectIdentifier,
+    _no_users_exist: bool,
   ) -> mogh_auth_server::DynFuture<mogh_error::Result<String>> {
-    Box::pin(async move {
-      let user = User::new(NewUserParams {
-        username,
-        enabled: no_users_exist || core_config().enable_new_users,
-        admin: no_users_exist,
-        super_admin: no_users_exist,
-        config: UserConfig::Oidc {
-          provider: core_config().oidc_provider.clone(),
-          user_id: subject.to_string(),
-        },
-        updated_at: komodo_timestamp(),
-      });
-
-      let user_id = db_client()
-        .users
-        .insert_one(user)
-        .await
-        .context("failed to create user on database")?
-        .inserted_id
-        .as_object_id()
-        .context("inserted_id is not ObjectId")?
-        .to_string();
-
-      Ok(user_id)
-    })
+    Box::pin(async { Err(anyhow!("Self-registration is disabled. Ask an administrator to create your account.").status_code(StatusCode::FORBIDDEN)) })
   }
 
   fn link_oidc_login(
@@ -476,36 +443,12 @@ impl AuthImpl for KomodoAuthImpl {
 
   fn sign_up_github_user(
     &self,
-    username: String,
-    github_id: String,
-    avatar_url: String,
-    no_users_exist: bool,
+    _username: String,
+    _github_id: String,
+    _avatar_url: String,
+    _no_users_exist: bool,
   ) -> mogh_auth_server::DynFuture<mogh_error::Result<String>> {
-    Box::pin(async move {
-      let user = User::new(NewUserParams {
-        username,
-        enabled: no_users_exist || core_config().enable_new_users,
-        admin: no_users_exist,
-        super_admin: no_users_exist,
-        config: UserConfig::Github {
-          github_id,
-          avatar: avatar_url,
-        },
-        updated_at: komodo_timestamp(),
-      });
-
-      let user_id = db_client()
-        .users
-        .insert_one(user)
-        .await
-        .context("Failed to create user on mongo")?
-        .inserted_id
-        .as_object_id()
-        .context("inserted_id is not ObjectId")?
-        .to_string();
-
-      Ok(user_id)
-    })
+    Box::pin(async { Err(anyhow!("Self-registration is disabled. Ask an administrator to create your account.").status_code(StatusCode::FORBIDDEN)) })
   }
 
   fn link_github_login(
@@ -566,36 +509,12 @@ impl AuthImpl for KomodoAuthImpl {
 
   fn sign_up_google_user(
     &self,
-    username: String,
-    google_id: String,
-    avatar_url: String,
-    no_users_exist: bool,
+    _username: String,
+    _google_id: String,
+    _avatar_url: String,
+    _no_users_exist: bool,
   ) -> mogh_auth_server::DynFuture<mogh_error::Result<String>> {
-    Box::pin(async move {
-      let user = User::new(NewUserParams {
-        username,
-        enabled: no_users_exist || core_config().enable_new_users,
-        admin: no_users_exist,
-        super_admin: no_users_exist,
-        config: UserConfig::Google {
-          google_id,
-          avatar: avatar_url,
-        },
-        updated_at: komodo_timestamp(),
-      });
-
-      let user_id = db_client()
-        .users
-        .insert_one(user)
-        .await
-        .context("Failed to create user on mongo")?
-        .inserted_id
-        .as_object_id()
-        .context("inserted_id is not ObjectId")?
-        .to_string();
-
-      Ok(user_id)
-    })
+    Box::pin(async { Err(anyhow!("Self-registration is disabled. Ask an administrator to create your account.").status_code(StatusCode::FORBIDDEN)) })
   }
 
   fn link_google_login(

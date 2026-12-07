@@ -14,6 +14,7 @@ pub mod read;
 pub mod write;
 
 mod listener;
+mod deployment_links;
 mod assistant;
 mod access;
 mod openapi;
@@ -30,8 +31,10 @@ pub fn app() -> Router {
   Router::new()
     .merge(openapi::serve_docs())
     .route("/version", get(|| async { env!("CARGO_PKG_VERSION") }))
-    .nest("/auth", mogh_auth_server::api::router::<KomodoAuthImpl>())
+    .nest("/auth", mogh_auth_server::api::router::<KomodoAuthImpl>()
+      .layer(axum::middleware::from_fn(crate::auth::registration::block_registration)))
     .nest("/user", user_router())
+    .nest("/api/deployments", deployment_links::router())
     .nest("/read", read::router())
     .nest("/write", write::router())
     .nest("/execute", execute::router())

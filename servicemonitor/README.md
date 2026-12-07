@@ -76,7 +76,9 @@ configuration has not yet been prepared.
 
 The active deployment now includes a Linux **host-network gateway**. Its default
 public port is `KOMODO_PORT=9120`, bound on host interfaces with an explicit peer-IP
-allowlist: `127.0.0.1`, `::1`, `10.255.0.0/16`; everything else receives 403.
+allowlist: `127.0.0.1`, `::1`, `10.255.0.0/16`; other peers receive 403 for the
+management UI and APIs. The sole exception is the read-only deployment directory
+below, which authenticates service clients independently of their IP.
 Core itself is published only at `127.0.0.1:${BU18_CORE_PORT:-19120}`. MongoDB and
 Periphery still have no host ports. Ensure both ports are free before starting.
 
@@ -91,6 +93,52 @@ successful deployment. It checks running images, local UI/API, disabled webhook
 routes, and rejection of a Docker-network peer, including forged proxy headers.
 Verify the 10.255 path from another machine separately; local checks cannot prove
 remote routing or host firewall configuration.
+
+## Service-to-service deployment directory
+
+`GET /api/deployments/links` on port 9120 returns all groups' deployments with
+nonempty live Link previews. It requires an enabled **admin** account's API key
+and secret (or existing raw session JWT). It accepts service clients outside the
+management IP allowlist; all other UI/API paths retain that allowlist. Only
+GET/HEAD are permitted on this exception. No request body or pagination is needed.
+
+```bash
+curl --fail-with-body "$DEPLOY_MONITOR_URL/api/deployments/links" \
+  -H "X-Api-Key: $DEPLOY_MONITOR_API_KEY" \
+  -H "X-Api-Secret: $DEPLOY_MONITOR_API_SECRET"
+```
+
+For Linux Docker bridge networks, add this to the **calling service** (credentials
+should come from its existing secret configuration):
+
+```yaml
+services:
+  consumer:
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      DEPLOY_MONITOR_URL: http://host.docker.internal:9120
+```
+
+Host processes and Linux host-network containers use
+`http://127.0.0.1:9120`. Other networks or machines use a routable address of the
+Deploy Monitor host, such as `http://10.255.1.20:9120`. Isolated networks, host
+firewalls, and macvlan host isolation still require a working network route;
+changing the hostname does not create one. No additional hosted service is needed.
+
+The JSON response is an array, for example:
+
+```json
+[{"name":"team-website","version":"1.2.3","last_updated":"2026-12-07T01:00:00.000Z","link":["http://10.255.1.20:8080/"]}]
+```
+
+`version` is the deployed History version (or null). `last_updated` is the latest
+successful deployment or resource update in UTC (or null). `link` keeps all unique
+preview URLs. Empty results return `[]`. Configure each deployment's **Link host**
+to an address reachable by the intended link users; otherwise the API uses the
+request hostname, which may be a container-only hostname. Preview links use the
+monitoring snapshot and are not HTTP health checks. Local API documentation is at
+`/docs` with request examples and `/docs/openapi.json`; it sends no API calls.
 
 ## Deployment versions
 
