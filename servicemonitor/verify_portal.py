@@ -1,0 +1,122 @@
+"""Portal/network integration probes. Only temporary resources created here are removed."""
+import json
+import subprocess
+import time
+import urllib.request
+
+
+def verify_portal(config, port, auth, request, expect):
+    token=config['services']['core']['environment'].get('PORTAL_CATALOG_TOKEN','')
+    reader={'Authorization':'Bearer '+token}
+    def api(path, body=None):
+        status,data=request(path,port,body,auth)
+        if status!=200: raise RuntimeError(f'Portal probe {path}: HTTP {status}')
+        return data
+    def rid(v): return v.get('id') or v['_id']['$oid']
+    def catalog():
+        status,data=request('/api/portal/catalog',port,headers=reader)
+        expect('Portal reader authenticates',status,200)
+        expect('Portal catalog is complete',data.get('complete'),True)
+        return data['deployments']
+    def docker(args, input=None):
+        result=subprocess.run(['docker',*args],input=input,text=True,capture_output=True)
+        if result.returncode: raise RuntimeError('Portal Docker probe failed: '+args[0])
+        return result.stdout.strip()
+    def job(kind,id):
+        update=api('/execute/'+kind,{'stack':id,'services':[]})
+        until=time.monotonic()+120
+        while time.monotonic()<until:
+            result=api('/read/GetUpdate',{'id':rid(update)})
+            if result['status']=='Complete':
+                if not result.get('success'):
+                    stages=[x.get('stage','') for x in result.get('logs',[]) if not x.get('success',True)]
+                    details='; '.join(x.get('stderr','')[:1800] for x in result.get('logs',[]) if not x.get('success',True))
+                    raise RuntimeError('Portal '+kind+' probe failed at '+', '.join(stages)+': '+details)
+                return
+            time.sleep(1)
+        raise RuntimeError('Portal deployment job did not finish')
+    expect('Portal rejects absent token',request('/api/portal/catalog',port)[0],401)
+    expect('Portal rejects management session as read token',request('/api/portal/catalog',port,headers=auth)[0],401)
+    management_status,_=request('/read/ListStacks',port,{},reader)
+    expect(f'Portal token cannot authenticate management API (HTTP {management_status})',management_status in (401,403),True)
+    catalog()
+    targets=api('/access/targets')
+    local_name=config['services']['core']['environment'].get('KOMODO_FIRST_SERVER_NAME','Local')
+    target=next((t for t in targets if t['name']==local_name),None)
+    if not target: raise RuntimeError('Cannot locate same-host target for portal probe')
+    deadline=time.monotonic()+90
+    while api('/read/GetServerState',{'server':target['id']}).get('status') != 'Ok':
+        if time.monotonic() >= deadline: raise RuntimeError('Periphery did not become ready for portal probes')
+        time.sleep(1)
+    groups=api('/access/status')['groups']
+    owner=next(g for g in groups if g.get('platform_admin'))
+    suffix=str(time.time_ns()); name='cicd-portal-'+suffix
+    image=config['services']['assistant']['image']
+    created=[]; mock=None
+    try:
+        compose={'services':{'web':{'image':image,'entrypoint':['python','-m','http.server','8080'],'ports':['0:8080'],'healthcheck':{'disable':True}}}}
+        ep={'endpoint_id':'','name':'Probe','service':'web','target_port':8080,'scheme':'http','subdomain':'probe-'+suffix,'access_mode':'private','primary':True}
+        resource=api('/write/CreateStack',{'name':name,'owner_group_id':rid(owner),'config':{'server_id':target['id'],'file_contents':json.dumps(compose),'run_build':False,'auto_pull':False,'send_alerts':False,'portal_endpoints':[ep],'hub_notify_services':['web']}})
+        id=rid(resource);created.append(id)
+        expect('New deployment defaults gateway-only',resource['config']['gateway_only'],True)
+        expect('New deployment defaults portal visibility',resource['config']['portal_enabled'],True)
+        saved=resource['config']['portal_endpoints'][0]
+        expect('Stable endpoint ID generated',bool(saved['endpoint_id']),True)
+        expect('Unstarted deployment appears in catalog',any(v['deployment_id']==id for v in catalog()),True)
+        status,_=request('/write/CreateStack',port,{'name':name+'-duplicate','owner_group_id':rid(owner),'config':{'portal_endpoints':[ep]}},auth)
+        expect('Duplicate subdomain rejected',status!=200,True)
+        job('DeployStack',id)
+        # Startup completed before the temporary receiver is created.
+        deadline=time.monotonic()+40
+        container=None
+        while time.monotonic()<deadline:
+            services=api('/read/ListStackServices',{'stack':id})
+            container=next((s.get('container') for s in services if s['service']=='web' and s.get('container')),None)
+            if container and container.get('state')=='running': break
+            time.sleep(1)
+        if not container: raise RuntimeError('Probe container not observed')
+        cid=container['id']
+        details=json.loads(docker(['inspect',cid]))[0]
+        bindings=details['NetworkSettings']['Ports']['8080/tcp']
+        expect('All actual website bindings are loopback',all(p['HostIp']=='127.0.0.1' for p in bindings),True)
+        expect('Workload does not use host network',details['HostConfig']['NetworkMode']!='host',True)
+        expect('Selected app joined private notification bridge','service-hub-notify' in details['NetworkSettings']['Networks'],True)
+        network=json.loads(docker(['network','inspect','service-hub-notify']))[0]
+        expect('Notification bridge is internal',network['Internal'],True)
+        host_port=bindings[0]['HostPort']
+        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open('http://127.0.0.1:'+host_port,timeout=5) as response:expect('Host gateway can reach application',response.status,200)
+        # Another ordinary bridge cannot use the host's published address to bypass gateway.
+        probe="import socket; s=socket.socket(); s.settimeout(3); assert s.connect_ex(('host.docker.internal',"+host_port+")) != 0"
+        docker(['run','--rm','--pull','never','--network','bridge','--add-host','host.docker.internal:host-gateway','--entrypoint','python',image,'-c',probe])
+        print('PASS: Direct published port denied from an unrelated Docker bridge (remote LAN still requires separate verification)')
+        # Use a unique alias, never impersonate an already installed future Hub.
+        mock='cicd-notify-'+suffix
+        docker(['run','-d','--pull','never','--name',mock,'--network','service-hub-notify','--network-alias',mock,'--entrypoint','python',image,'-m','http.server','8080'])
+        check="import urllib.request,time; url='http://"+mock+":8080'; r=None\nfor _ in range(20):\n try:\n  r=urllib.request.urlopen(url,timeout=2); break\n except OSError: time.sleep(.2)\nassert r and r.status==200"
+        docker(['exec','-i',cid,'python','-'],check)
+        expect('Mock notification receiver publishes no host port',json.loads(docker(['inspect',mock]))[0]['HostConfig']['PortBindings'] in (None,{}),True)
+        print('PASS: App can reach private future-receiver network without publishing its port')
+        job('DestroyStack',id)
+        stopped=next(v for v in catalog() if v['deployment_id']==id)
+        expect('Down keeps endpoint identity',stopped['endpoints'][0]['endpoint_id'],saved['endpoint_id'])
+        expect('Down never advertises an active upstream',stopped['endpoints'][0]['upstream_url'],None)
+        api('/write/DeleteStack',{'id':id});created.remove(id)
+        expect('Delete removes catalog entry',any(v['deployment_id']==id for v in catalog()),False)
+    finally:
+        import sys
+        already_failed=sys.exc_info()[0] is not None
+        cleanup_errors=[]
+        if mock:
+            try: docker(['rm','-f',mock])
+            except RuntimeError as error: cleanup_errors.append(str(error))
+        for id in reversed(created):
+            try: job('DestroyStack',id)
+            except RuntimeError as error: cleanup_errors.append(str(error))
+            finally:
+                try: api('/write/DeleteStack',{'id':id})
+                except RuntimeError as error: cleanup_errors.append(str(error))
+        if cleanup_errors:
+            print('Portal cleanup details: '+'; '.join(cleanup_errors))
+            if not already_failed: raise RuntimeError('Portal probe cleanup failed')
+        else: print('PASS: Temporary portal deployments removed; shared notification network retained')

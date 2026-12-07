@@ -91,13 +91,20 @@ impl Resolve<WriteArgs> for CopyStack {
     self,
     WriteArgs { user }: &WriteArgs,
   ) -> mogh_error::Result<Stack> {
-    let Stack { config, .. } = get_check_permissions::<Stack>(
+    let Stack { mut config, .. } = get_check_permissions::<Stack>(
       &self.id,
       user,
       PermissionLevel::Read.into(),
     )
     .await?;
 
+    config.gateway_only = true;
+    config.portal_enabled = true;
+    for endpoint in &mut config.portal_endpoints {
+      endpoint.endpoint_id.clear();
+      endpoint.subdomain.clear();
+      endpoint.access_mode = komodo_client::entities::stack::PortalAccessMode::Private;
+    }
     resource::create::<Stack>(&self.name, config.into(), None, user)
       .await
   }

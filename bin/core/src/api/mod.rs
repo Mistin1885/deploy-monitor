@@ -15,6 +15,7 @@ pub mod write;
 
 mod listener;
 mod deployment_links;
+mod portal;
 mod assistant;
 mod access;
 mod openapi;
@@ -35,6 +36,7 @@ pub fn app() -> Router {
       .layer(axum::middleware::from_fn(crate::auth::registration::block_registration)))
     .nest("/user", user_router())
     .nest("/api/deployments", deployment_links::router())
+    .nest("/api/portal", portal::router())
     .nest("/read", read::router())
     .nest("/write", write::router())
     .nest("/execute", execute::router())
@@ -51,6 +53,7 @@ pub fn app() -> Router {
       &config.ui_path,
       config.ui_index_force_no_cache,
     ))
+    .layer(axum::middleware::from_fn(portal::restrict_catalog_token))
     .layer(cors_layer(config))
 }
 

@@ -2495,7 +2495,28 @@ export interface StackPortOverride {
   published: number;
 }
 
+/** Service Hub only: persistent route metadata; does not configure Cloudflare. */
+export interface PortalEndpoint {
+  endpoint_id: string;
+  name: string;
+  service: string;
+  target_port: number;
+  scheme: string;
+  subdomain: string;
+  access_mode: "private" | "public";
+  primary: boolean;
+}
 export interface StackConfig {
+  /** Internal derived index keys; supplied values are ignored. */
+  portal_subdomains?: string[];
+  /** Service Hub directory visibility only. */
+  portal_enabled?: boolean;
+  /** Service Hub routes retained when stopped. */
+  portal_endpoints?: PortalEndpoint[];
+  /** Apply loopback-only published ports on next Deploy. */
+  gateway_only?: boolean;
+  /** Services allowed to reach the internal Hub notification API. */
+  hub_notify_services?: string[];
 	/** Platform-managed files, relative to the run directory. */
 	managed_files: FileContents[];
   port_overrides?: StackPortOverride[];

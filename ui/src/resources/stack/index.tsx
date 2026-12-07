@@ -1,3 +1,4 @@
+import { usePortalSettings } from "./config/portal";
 import { isMissingSourceFile } from "./source-files";
 import { portUrl, scanPorts } from "./port-mapping";
 import { stackStateIntention } from "@/lib/color";
@@ -68,13 +69,15 @@ export const StackComponents: RequiredResourceComponents<
   useFull: useFullStack,
 
   useResourceLinks: (stack) => {
+    const domain = usePortalSettings().data?.base_domain;
+    const portal = domain && stack?.config?.portal_enabled ? (stack.config.portal_endpoints ?? []).filter(e=>e.subdomain).map(e=>`https://${e.subdomain}.${domain}`) : [];
     const host = stack?.config?.port_link_host || window.location.hostname;
     const ports = stack?.info?.deployed_config ? scanPorts(stack.info.deployed_config).ports : [];
     const automatic = ports.flatMap(p => {
       const url = p.protocol === "tcp" && p.published ? portUrl(host, p.published, p.target) : undefined;
       return url ? [url] : [];
     });
-    return [...new Set([...(stack?.config?.links ?? []), ...automatic])];
+    return [...new Set([...(stack?.config?.links ?? []), ...automatic, ...portal])];
   },
 
   useDashboardSummaryData: () => {

@@ -66,7 +66,7 @@ def scan_ports(stack):
                 else: raise ValueError('Use quoted port mappings')
                 if not 1<=target<=65535 or published is not None and not 1<=published<=65535 or protocol not in ('tcp','udp'): raise ValueError('Invalid port or protocol')
                 override=next((o for o in config.get('port_overrides',[]) if (o['service'],o['target'],o.get('protocol','tcp'))==(service,target,protocol)),None)
-                rows.append(dict(service=service,target=target,published=override['published'] if override else published,protocol=protocol,host_ip=ip))
+                rows.append(dict(service=service,target=target,published=override['published'] if override else published,protocol=protocol,host_ip='127.0.0.1' if config.get('gateway_only') else ip))
             except (ValueError,KeyError,TypeError) as e: warnings.append(service+': '+str(e))
     keys=[(r['service'],r['target'],r['protocol']) for r in rows]
     if len(set(keys))!=len(keys): return [],warnings+['Duplicate port mappings are ambiguous; edit Compose manually.']
@@ -98,3 +98,38 @@ def port_report(stack,services,containers,inventory_available=True):
     if not inventory_available: warnings.append('Server container inventory is not permitted or unavailable; suggestions are unverified.')
     warnings.append('Container inventory is a snapshot, not a host socket reservation. Non-Docker listeners and changes before deployment may still cause conflicts.')
     return dict(ports=rows,warnings=warnings,inventory_available=inventory_available)
+
+def network_report(stack, services):
+    """Desired settings vs actual bindings; never probes or requires Service Hub."""
+    config=stack.get('config',{})
+    gateway=bool(config.get('gateway_only'))
+    selected=config.get('hub_notify_services',[])
+    warnings=[]; blockers=[]; exposed=[]; host=[]; connected=[]
+    paths=config.get('file_paths') or ['compose.yaml']
+    files={f['path']:f['contents'] for f in stack.get('info',{}).get('remote_contents',[])}
+    files.update({f['path']:f['contents'] for f in config.get('managed_files',[])})
+    if not config.get('repo') and config.get('file_contents'): files[paths[0]]=config['file_contents']
+    text=files.get(paths[0])
+    if len(paths)!=1 or not text: warnings.append('Network preview is incomplete; resolved Compose is checked before deployment.')
+    else:
+        try:
+            doc=yaml.safe_load(text)
+            for name,spec in (doc.get('services') or {}).items():
+                if spec.get('network_mode'):
+                    host.append(name)
+                    if gateway or name in selected: blockers.append(name+': use bridge networking for managed gateway/notifications; host network belongs to the separate gateway.')
+            missing=set(selected)-set(doc.get('services') or {})
+            if missing: blockers.append('Notification services no longer in Compose: '+', '.join(sorted(missing)))
+        except (yaml.YAMLError,AttributeError,TypeError): warnings.append('Compose network preview unavailable; fix or refresh source.')
+    for s in services:
+        c=s.get('container') or {}
+        if c.get('network_mode')=='host': exposed.append(s.get('service')+': host network; application bind address must be checked')
+        for p in c.get('ports',[]):
+            if p.get('PublicPort') and p.get('IP') not in ('127.0.0.1','::1'):
+                exposed.append(f"{s.get('service')}: {p.get('IP') or 'all interfaces'}:{p['PublicPort']}")
+        if 'service-hub-notify' in c.get('networks',[]): connected.append(s.get('service'))
+    if exposed: warnings.append('Current direct IP:port bindings may bypass Cloudflare. Saving settings does not change running containers; review Deploy.')
+    return dict(gateway_only=gateway,gateway_requires_host_network=True,application_network='bridge',host_or_shared_services=host,
+                blockers=blockers,warnings=warnings,current_direct_exposure=exposed,notification_services=selected,
+                notification_connected_services=connected,notification_url='http://service-hub-notify:8080/api/v1/notifications',
+                hub_availability='not_required_or_probed',token_required='Separate per-service Hub token in secret/environment settings; never paste into chat.')

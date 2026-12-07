@@ -20,6 +20,7 @@ mod monitor;
 mod network;
 mod periphery;
 mod permission;
+mod portal;
 mod report;
 mod resource;
 mod schedule;

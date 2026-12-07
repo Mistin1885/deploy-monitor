@@ -10,7 +10,7 @@ import providers
 from deployment import FALLBACK_PROMPT, Github, redact, repo_name, safe_path, validate_files
 import script_apps
 from store import DEFAULTS, BudgetError, fingerprint, month, uid
-from diagnostics import failed_logs, failure_kind, needs_deploy, service_evidence, port_report, overlaps
+from diagnostics import failed_logs, failure_kind, needs_deploy, service_evidence, port_report, overlaps, network_report
 
 SYSTEM = '''You are Deploy Monitor's deployment assistant. Respond in the user's language; UI labels are English.
 You prepare, update and verify GitHub-based Docker Compose deployments. The visible product name is Deployment (internally Stack).
@@ -24,6 +24,7 @@ For Python functions or Python/Bash command-line tools, offer Script Web App wit
 For each selected tool, Inspect source and call analyze_script; do not infer file inputs from a str annotation or guess Bash arguments. Use prepare_script_app for an existing deployment, or create_deployment with deployment_type=script_web and script_config for a new one. The deterministic generator owns the Gradio wrapper; never write its code yourself. Explain inputs, downloads, dependencies and assumptions. For interactive input, desktop automation or unsupported signatures, provide developer_handoff with the exact required changes. Manual Script setup works without AI. No Publish step exists: save settings, then review Deploy separately.
 First inspect_repository before preparing files or creating a deployment, unless the current Script selection state already contains an inspected source; reuse that inspection. Use read_repository_file when needed; avoid rereading unchanged files.
 Keep generated files small and specific. Only Dockerfile, Compose, .dockerignore and .env.example are editable.
+Network policy: Cloudflare Access only protects traffic through its hostname. Direct IP:port can bypass it. New deployments use bridge networks with gateway_only=true, which binds every published port to 127.0.0.1 on Deploy. Public portal routes also keep loopback bindings. Only the separately managed Nginx/cloudflared gateway should use host networking; never give arbitrary workloads host networking to reach localhost. Docker Engine 28+ is required. Read check_ports network evidence before explaining network readiness. Use propose_portal_settings to propose reviewed subdomains, private/public policy and notification services. Do not turn off gateway_only without explicit user intent and admin authorization. Legacy containers are unchanged until Deploy. Services selected for notifications join the internal service-hub-notify bridge, and get SERVICE_HUB_NOTIFY_URL=http://service-hub-notify:8080/api/v1/notifications. The future Hub receiver uses that alias and no published port. Never expose the notification API or add a depends_on/health/startup gate on Hub. Notifications are optional best-effort with bounded timeout; unavailable Hub must not fail the application task or deployment. Tokens are per service, supplied in secure Environment settings; never invent or reuse the catalog token. Setting private/public only requests gateway/Cloudflare policy; it does not verify public reachability.
 Use named volumes for persistent data. Preserve external databases/Supabase. Do not add privileged or host access, destructive commands, hooks or database reset steps.
 If an error occurs, investigate logs and configuration, identify evidence, validate a revised deployment draft, and explain the change. Developer handoff prompts are for an external coding AI with repository access only: include source filenames, necessary code/README/dependency changes and acceptance tests. Never include Deploy Monitor instructions, UI navigation, platform tool calls, owner groups, creation/deploy approvals or credentials in that prompt. After a repository handoff stop and wait for the user to commit and push changes, then use Pull & retry. That button inspects the latest branch commit; it never deploys by itself. Do not repeat failed steps without new evidence.
 When the user says start, first inspect container existence. If any service has no container, prepare Deploy at the pinned commit (first deployment), not Start. Start only resumes existing containers; stop never means destroy.
@@ -41,7 +42,9 @@ def tool(name,description,properties=None,required=None):
     return dict(name=name,description=description,parameters=dict(type='object',properties=properties or {},required=required or [],additionalProperties=False))
 S={'type':'string'}
 FILES={'type':'array','items':{'type':'object','properties':{'path':S,'contents':S},'required':['path','contents'],'additionalProperties':False},'maxItems':12}
+PORTAL_ENDPOINT={'type':'object','properties':{'endpoint_id':S,'name':S,'service':S,'target_port':{'type':'integer','minimum':1,'maximum':65535},'scheme':{'type':'string','enum':['http','https']},'subdomain':S,'access_mode':{'type':'string','enum':['private','public']},'primary':{'type':'boolean'}},'required':['endpoint_id','name','service','target_port','scheme','subdomain','access_mode','primary'],'additionalProperties':False}
 TOOLS=[
+ tool('propose_portal_settings','Propose reviewed portal/network metadata only; never deploy or contact Hub/Cloudflare. Preserve existing endpoint IDs, use an empty ID for new ones. Check ports first.',{'stack':S,'portal_enabled':{'type':'boolean'},'gateway_only':{'type':'boolean'},'hub_notify_services':{'type':'array','items':S},'portal_endpoints':{'type':'array','items':PORTAL_ENDPOINT}},['stack','portal_enabled','gateway_only','hub_notify_services','portal_endpoints']),
  tool('list_deployments','List deployments available to this user.'),
  tool('list_servers','List permitted deployment target servers, without host-management data.'),
  tool('list_owner_groups','List groups in which the user can create a deployment. Ask which group owns it when more than one is available.'),
@@ -586,7 +589,7 @@ class Assistant:
             return core.access('git-accounts')
         if name=='get_deployment':
             stack=core.api('read','GetStack',{'stack':a['stack']})
-            config={k:stack['config'].get(k) for k in ('repo','branch','commit','server_id','run_directory','file_paths','run_build','auto_pull','port_overrides')}
+            config={k:stack['config'].get(k) for k in ('repo','branch','commit','server_id','run_directory','file_paths','run_build','auto_pull','port_overrides','portal_enabled','portal_endpoints','gateway_only','hub_notify_services')}
             services=core.api('read','ListStackServices',{'stack':a['stack']})
             setup=next((f for f in stack['config'].get('managed_files',[]) if f['path']==script_apps.SETUP),None)
             config['deployment_type']='script_web' if setup else 'application'
@@ -609,6 +612,15 @@ class Assistant:
             report=self.check_ports(core,a['stack'])
             self.event(s['id'],'ports','Review current port settings and suggestions.',stack=a['stack'],report=report)
             return dict(port_review=True,**report)
+        if name=='propose_portal_settings':
+            stack=core.api('read','GetStack',{'stack':a['stack']})
+            config={k:a[k] for k in ('portal_enabled','gateway_only','hub_notify_services','portal_endpoints')}
+            if not core.user.get('admin') and (not config['gateway_only'] or any(e.get('access_mode')=='public' for e in config['portal_endpoints'])):
+                raise PermissionError('Public routes and direct port exposure require an administrator.')
+            report=network_report({**stack,'config':{**stack['config'],**config}},[])
+            if report['blockers']: raise ValueError(' '.join(report['blockers']))
+            return self.action(core,s,'portal',{'stack':resource_id(stack),'config':config},stack['name'],
+                'Save portal and network settings only. Review Deploy separately to apply loopback bindings and notification connectivity.',fingerprint(stack['config']))
         if name=='propose_port_change':
             return self.propose_port(core,s,a)
         if name=='inspect_repository':
@@ -702,7 +714,7 @@ class Assistant:
                 raise ValueError('Compose path does not exist in source or prepared files')
             config=dict(server_id=a['server_id'],git_provider='github.com',git_https=True,repo=i['repo'],git_account=i['account'],
                 branch=i['branch'],commit=i['commit'],run_directory=directory,file_paths=[compose],managed_files=a['files'],
-                config_files=[{'path':f['path']} for f in a['files'] if f['path']!=compose],run_build=True,auto_pull=False,auto_update=False,destroy_before_deploy=False)
+                config_files=[{'path':f['path']} for f in a['files'] if f['path']!=compose],run_build=True,auto_pull=False,auto_update=False,destroy_before_deploy=False,portal_enabled=True,gateway_only=True)
             return self.action(core,s,'create',{'name':a['name'],'config':config,'owner_group_id':owner},a['name'],'Create deployment settings. This does not start containers.')
         if name=='propose_operation':
             if a['operation'] not in ('start','stop','redeploy'): raise ValueError('Unsupported operation')
@@ -722,6 +734,7 @@ class Assistant:
                 if not p['commit']: raise ValueError('No pinned source commit. Ask to deploy latest, or pin the intended commit in Config.')
             if a['operation'] in ('start','redeploy'):
                 report=self.check_ports(core,p['stack'])
+                if report.get('network',{}).get('blockers'): raise ValueError(' '.join(report['network']['blockers']))
                 if any(r['conflicts'] for r in report['ports']):
                     self.event(s['id'],'ports','Port conflict detected. Choose an alternative host port before deploying.',stack=p['stack'],report=report)
                     return {'port_review':True,'needs_input':'Port conflict: ask the user to choose another host port.',**report}
@@ -779,6 +792,9 @@ class Assistant:
                     else: config.update(commit=payload['commit'])
                     core.api('write','UpdateStack',{'id':stack_id,'config':config})
                     action['result']=(action.get('result') or {}) | {'message':'Files and deployment settings saved. Containers were not redeployed.'}
+                elif action['kind']=='portal':
+                    core.api('write','UpdateStack',{'id':stack_id,'config':payload['config']})
+                    action['result']={'stack':stack_id,'message':'Portal metadata saved. Network changes require a separate Deploy review. Hub availability was not checked.'}
                 elif action['kind']=='ports':
                     report=self.check_ports(core,stack_id)
                     row=next((r for r in report['ports'] if (r['service'],r['target'],r['protocol'])==(payload['service'],payload['target'],payload['protocol'])),None)
@@ -840,7 +856,7 @@ class Assistant:
         except (ValueError,PermissionError):
             evidence=core.access('ports',{'target':{'type':'Stack','id':resource_id(stack)}})
             containers=evidence.get('containers') or []; available=evidence.get('available',False)
-        return port_report(stack,services,containers,available)
+        return {**port_report(stack,services,containers,available), 'network':network_report(stack,services)}
 
     def validate_port_choice(self,core,stack,row,published):
         if not isinstance(published,int) or isinstance(published,bool) or not 1024<=published<=65535:

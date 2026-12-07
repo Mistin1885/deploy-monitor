@@ -345,6 +345,41 @@ pub struct StackPortOverride {
   pub published: u16,
 }
 
+/// Service Hub route metadata. Does not create DNS or change Cloudflare Access.
+#[typeshare]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+pub struct PortalEndpoint {
+  /// Stable Service Hub endpoint ID, generated once by Deploy Monitor.
+  #[serde(default)]
+  pub endpoint_id: String,
+  #[serde(default)]
+  pub name: String,
+  pub service: String,
+  pub target_port: u16,
+  /// Upstream protocol: http or https, independent of port number.
+  pub scheme: String,
+  /// Service Hub only. One DNS label; combined with PORTAL_BASE_DOMAIN.
+  #[serde(default, skip_serializing_if = "String::is_empty")]
+  pub subdomain: String,
+  /// Service Hub requested policy: private (GitHub org) or public. Not proof of applied policy.
+  pub access_mode: PortalAccessMode,
+  #[serde(default)]
+  pub primary: bool,
+}
+
+#[typeshare]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum PortalAccessMode {
+  #[default]
+  Private,
+  Public,
+}
+
 /// The compose file configuration.
 #[typeshare]
 #[derive(Debug, Clone, Serialize, Deserialize, Builder, Partial)]
@@ -357,6 +392,28 @@ pub struct StackPortOverride {
 #[diff_derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[partial(skip_serializing_none, from, diff)]
 pub struct StackConfig {
+  /// Internal derived unique-index keys. Clients cannot set this independently.
+  #[serde(default)]
+  #[builder(default)]
+  pub portal_subdomains: Vec<String>,
+  /// Service Hub only: include in its directory. Does not start/stop services or alter ports.
+  #[serde(default)]
+  #[builder(default)]
+  pub portal_enabled: bool,
+  /// Service Hub only: persistent routes, retained while the deployment is down.
+  #[serde(default)]
+  #[builder(default)]
+  pub portal_endpoints: Vec<PortalEndpoint>,
+  /// Bind ALL published ports to 127.0.0.1 on the next Deploy. Requires bridge networking.
+  /// Legacy records default false; new deployments default true. Public routes also use this protection.
+  #[serde(default)]
+  #[builder(default)]
+  pub gateway_only: bool,
+  /// Selected Compose services attached to the private service-hub-notify Docker network.
+  /// Provides connectivity only; Hub availability never gates deployment. No token is generated here.
+  #[serde(default)]
+  #[builder(default)]
+  pub hub_notify_services: Vec<String>,
   /// Versioned deployment files overlaid on an isolated copy of a direct Git repo.
   #[serde(default)]
   #[builder(default)]
@@ -772,6 +829,11 @@ fn default_wrapper_include() -> Vec<String> {
 impl Default for StackConfig {
   fn default() -> Self {
     Self {
+      portal_subdomains: Default::default(),
+      portal_enabled: false,
+      portal_endpoints: Default::default(),
+      gateway_only: false,
+      hub_notify_services: Default::default(),
       managed_files: Default::default(),
       port_overrides: Default::default(),
       port_link_host: Default::default(),

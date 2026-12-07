@@ -43,6 +43,8 @@ services:
       - "127.0.0.1:${BU18_CORE_PORT:-19120}:9120"
     environment:
       TZ: Asia/Taipei
+      PORTAL_BASE_DOMAIN: ${PORTAL_BASE_DOMAIN:-}
+      PORTAL_CATALOG_TOKEN: ${PORTAL_CATALOG_TOKEN:-}
       ASSISTANT_URL: http://assistant:9130
       ASSISTANT_BRIDGE_TOKEN: ${ASSISTANT_BRIDGE_TOKEN:?Run prepare first}
       KOMODO_HOST: ${KOMODO_HOST:-http://127.0.0.1:9120}

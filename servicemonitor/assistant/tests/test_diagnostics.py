@@ -120,3 +120,21 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(BudgetError,'Monthly'):self.store.reserve(USER,'t',cfg,11)
 
 if __name__=='__main__':unittest.main()
+
+class PortalNetworkTests(unittest.TestCase):
+    def test_offline_hub_is_not_a_blocker(self):
+        from diagnostics import network_report
+        s=stack();s['config'].update(gateway_only=True,hub_notify_services=['web'])
+        report=network_report(s,[])
+        self.assertEqual(report['blockers'],[])
+        self.assertEqual(report['hub_availability'],'not_required_or_probed')
+        self.assertEqual(scan_ports(s)[0][0]['host_ip'],'127.0.0.1')
+    def test_host_network_is_not_a_localhost_shortcut(self):
+        from diagnostics import network_report
+        s=stack();s['config']['gateway_only']=True
+        s['info']['remote_contents'][0]['contents']='services:\n  web:\n    network_mode: host\n'
+        self.assertTrue(network_report(s,[])['blockers'])
+    def test_current_exposure_is_not_hidden_by_desired_gateway_setting(self):
+        from diagnostics import network_report
+        s=stack();s['config']['gateway_only']=True
+        self.assertTrue(network_report(s,[dict(service='web',container=container())])['current_direct_exposure'])

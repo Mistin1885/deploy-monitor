@@ -48,7 +48,7 @@ def prepare():
             f.write('\n'.join(f"{k}=\'{v}\'" for k, v in values.items()) + '\n')
     # Generate assistant secrets once; preserve all existing platform credentials.
     existing = env.read_text()
-    missing = [name for name in ('ASSISTANT_BRIDGE_TOKEN', 'ASSISTANT_SECRET_KEY')
+    missing = [name for name in ('ASSISTANT_BRIDGE_TOKEN', 'ASSISTANT_SECRET_KEY', 'PORTAL_CATALOG_TOKEN')
                if not any(line.startswith(name + '=') for line in existing.splitlines())]
     if missing:
         with env.open('a') as output:

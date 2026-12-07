@@ -621,9 +621,13 @@ impl Resolve<crate::api::Args> for ComposeUp {
         return Ok(res);
       }
 
-      if !stack.config.port_overrides.is_empty() {
+      if !stack.config.port_overrides.is_empty() || stack.config.gateway_only || !stack.config.hub_notify_services.is_empty() {
         match crate::stack::ports::apply(&stack, &config_log.stdout) {
           Ok((config, path)) => {
+            if let Err(error) = crate::stack::network::prepare(&stack, &config).await {
+              res.logs.push(Log::error("Gateway network checks", error.to_string()));
+              return Ok(res);
+            }
             config_log.stdout = config;
             file_args = escape(path.to_string_lossy()).to_string();
           }

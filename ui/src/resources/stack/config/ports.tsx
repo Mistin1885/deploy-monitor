@@ -1,3 +1,4 @@
+import PortalSettings from "./portal";
 import { Alert, Anchor, Badge, Box, Button, Code, Group, NumberInput, Stack, Text, TextInput } from "@mantine/core";
 import { ExternalLink, TriangleAlert } from "lucide-react";
 import { Types } from "komodo_client";
@@ -42,7 +43,7 @@ export default function DeploymentPorts({ config, info, disabled, set }: { confi
               <Group gap="xs"><Text fw={500}>{row.service}</Text><Badge variant="light" color="gray">{row.target}/{row.protocol}</Badge></Group>
               <Code px={6} py={2} className={classes.wrap} w="fit-content">{row.source}</Code>
               {!!row.variables.length && <Text size="xs" c="dimmed">Environment: {row.variables.join(", ")}</Text>}
-              <Text size="xs" c="dimmed">Bind: {row.hostIp || "All interfaces"}</Text>
+              <Text size="xs" c="dimmed">Bind after Deploy: {config.gateway_only ? "127.0.0.1 (gateway only)" : row.hostIp || "All interfaces"}</Text>
             </Stack>
             <NumberInput label="Host port" aria-label={`${row.service} ${row.target}/${row.protocol} host port`}
               value={override?.published ?? ""} placeholder={row.published ? String(row.published) : "Automatic"}
@@ -52,13 +53,14 @@ export default function DeploymentPorts({ config, info, disabled, set }: { confi
               <Text size="sm" fw={500}>Link preview</Text>
               {url ? <Anchor href={url} target="_blank" rel="noopener noreferrer" size="sm" className={classes.link}>{url} <ExternalLink size={12} aria-hidden="true" /></Anchor>
                 : <Text size="sm" c="dimmed">{row.protocol === "udp" ? "Use a UDP client to connect." : "Assign a host port to preview a link."}</Text>}
-              {localOnly && <Text size="xs" c="light-dark(var(--mantine-color-orange-9), var(--mantine-color-orange-4))">Local access only. Change host_ip in Compose to allow LAN access.</Text>}
+              {localOnly && !config.gateway_only && <Text size="xs" c="light-dark(var(--mantine-color-orange-9), var(--mantine-color-orange-4))">Local access only. Change host_ip in Compose to allow LAN access.</Text>}
             </Stack>
           </div>
         </Box>;
       })}
     </Stack>
     {!scan.ports.length && !scan.warnings.length && <Text size="sm" c="dimmed">No published ports. Add a ports entry to Compose to configure access here.</Text>}
+    <PortalSettings config={config} contents={contents} disabled={disabled} set={set} />
     <details className={classes.details}><summary>How port overrides work</summary>
       <Stack gap="xs" mt="xs">
         <Text size="sm">Leave a host port blank to use Compose. Overrides do not edit source files or environment variables.</Text>

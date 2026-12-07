@@ -20,6 +20,8 @@ static SPEC: LazyLock<Value> = LazyLock::new(build_spec);
     komodo_client::entities::repo::RepoQuerySpecifics,
     komodo_client::entities::server::ServerQuerySpecifics,
     komodo_client::entities::stack::StackQuerySpecifics,
+    komodo_client::entities::stack::PortalEndpoint,
+    komodo_client::entities::stack::PortalAccessMode,
     komodo_client::entities::swarm::SwarmQuerySpecifics,
     komodo_client::entities::sync::ResourceSyncQuerySpecifics,
 )))]
@@ -142,7 +144,7 @@ fn build_spec() -> Value {
     spec["components"]["schemas"].as_object_mut().unwrap().extend(extra["schemas"].as_object().unwrap().clone());
     spec["info"] = json!({"title":"Deploy Monitor API","version":env!("CARGO_PKG_VERSION"),"description":"Current Deploy Monitor workflows. Deployment APIs retain Stack identifiers for SDK compatibility. Public self-registration is disabled. Examples are templates: replace IDs and values before use. This reference does not send requests."});
     spec["servers"] = json!([{"url":"/","description":"This Deploy Monitor instance"}]);
-    spec["components"]["securitySchemes"] = json!({"SessionToken":{"type":"apiKey","in":"header","name":"Authorization","description":"The raw session JWT, as used by the UI."},"ApiKey":{"type":"apiKey","in":"header","name":"X-Api-Key"},"ApiSecret":{"type":"apiKey","in":"header","name":"X-Api-Secret"}});
+    spec["components"]["securitySchemes"] = json!({"SessionToken":{"type":"apiKey","in":"header","name":"Authorization","description":"The raw session JWT, as used by the UI."},"ApiKey":{"type":"apiKey","in":"header","name":"X-Api-Key"},"ApiSecret":{"type":"apiKey","in":"header","name":"X-Api-Secret"},"PortalRead":{"type":"http","scheme":"bearer","description":"Dedicated portal:read token from PORTAL_CATALOG_TOKEN. Only GET/HEAD /api/portal/catalog; not a management or notification token."}});
     // Ship only schemas reachable from the curated paths, rather than all legacy APIs.
     let mut refs = BTreeSet::new(); collect_refs(&spec["paths"], &mut refs);
     loop {
@@ -174,7 +176,7 @@ mod tests {
         let mut refs = BTreeSet::new(); collect_refs(&spec, &mut refs);
         let missing: Vec<_> = refs.into_iter().filter(|r| r.strip_prefix('#').and_then(|p| spec.pointer(p)).is_none()).collect();
         assert!(missing.is_empty(), "Unresolved schemas: {missing:?}");
-        for path in ["/read/GetStack", "/execute/DeployStack", "/ai/chat", "/ai/scripts/prepare", "/access/group", "/api/deployments/links"] { assert!(spec["paths"].get(path).is_some()); }
+        for path in ["/read/GetStack", "/execute/DeployStack", "/ai/chat", "/ai/scripts/prepare", "/access/group", "/api/deployments/links", "/api/portal/catalog"] { assert!(spec["paths"].get(path).is_some()); }
         let body = |p: &str| spec["paths"][p]["post"]["requestBody"]["content"]["application/json"]["example"].clone();
         serde_json::from_value::<komodo_client::api::read::GetStack>(body("/read/GetStack")).unwrap();
         serde_json::from_value::<komodo_client::api::write::CreateStack>(body("/write/CreateStack")).unwrap();

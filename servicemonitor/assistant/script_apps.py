@@ -329,7 +329,7 @@ CMD ["/opt/web/bin/python", "/app/{ROOT}/app.py"]
     files.append({'path': ROOT + '/Dockerfile.dockerignore', 'contents': c['source_ignore'].rstrip() + '\n!/.deploy-monitor/\n!/.deploy-monitor/script/\n!/.deploy-monitor/script/**\n.git\n**/.env\n**/.env.*\n!**/.env.example\n**/__pycache__\n**/.venv\n**/venv\nnode_modules\n'})
     compose = {'services': {'tool': {
         'build': {'context': '../..', 'dockerfile': ROOT + '/Dockerfile'},
-        'ports': [f'{c["port"]}:7860'], 'restart': 'unless-stopped', 'init': True,
+        'ports': [f'127.0.0.1:{c["port"]}:7860'], 'restart': 'unless-stopped', 'init': True,
         'read_only': True, 'tmpfs': ['/tmp:size=128m', '/work:uid=10001,gid=10001,size=512m'],
         'cap_drop': ['ALL'], 'security_opt': ['no-new-privileges:true'], 'pids_limit': 128,
         'mem_limit': '1g', 'cpus': 1,

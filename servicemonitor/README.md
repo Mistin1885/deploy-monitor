@@ -169,3 +169,11 @@ used by another service, the script selects an available loopback port from
 19121–19220 and saves `BU18_CORE_PORT` in the existing `.env`. Credentials and the
 public port (normally 9120) are preserved. Do not stop unrelated containers to free
 the old port. Run `bash komodo-bootstrap/manage.sh verify` after deployment.
+
+## Optional Service Hub
+
+See [PORTAL.md](PORTAL.md) for the complete catalog contract, `.env` configuration,
+private/public route settings, loopback ingress, host-network gateway requirements,
+internal notification connectivity and independent failure behavior. Portal-only
+fields are documented in the local `/docs` OpenAPI reference. Deploy Monitor never
+requires Service Hub to be installed or reachable.

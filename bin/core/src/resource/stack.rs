@@ -278,6 +278,9 @@ impl super::KomodoResource for Stack {
     config: &mut Self::PartialConfig,
     user: &User,
   ) -> anyhow::Result<()> {
+    config.portal_enabled.get_or_insert(true);
+    config.gateway_only.get_or_insert(true);
+    crate::portal::validate_config(None, config, user).await?;
     validate_config(config, user).await
   }
 
@@ -335,10 +338,11 @@ impl super::KomodoResource for Stack {
   }
 
   async fn validate_update_config(
-    _id: &str,
+    id: &str,
     config: &mut Self::PartialConfig,
     user: &User,
   ) -> anyhow::Result<()> {
+    crate::portal::validate_config(Some(id), config, user).await?;
     validate_config(config, user).await
   }
 

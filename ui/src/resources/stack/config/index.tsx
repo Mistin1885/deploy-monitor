@@ -1,3 +1,4 @@
+import { PortalLiveLinks } from "./portal";
 import { access, useAccess } from "@/components/permissions/access-api";
 import { useQuery } from "@tanstack/react-query";
 import { Select as TargetSelect } from "@mantine/core";
@@ -248,7 +249,7 @@ export default function StackConfig({
   const ports: ConfigGroupArgs<Types.StackConfig> = {
     label: "Ports & Links",
     fields: {
-      port_overrides: (_value, set) => <DeploymentPorts config={{ ...config, ...update }} info={stack?.info} disabled={disabled} set={set} />,
+      port_overrides: (_value, set) => <><DeploymentPorts config={{ ...config, ...update }} info={stack?.info} disabled={disabled} set={set} /><PortalLiveLinks id={id}/></>,
     },
   };
 

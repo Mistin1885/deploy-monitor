@@ -110,6 +110,13 @@ impl Client {
       //
       db,
     };
+    // Atomic uniqueness across deployments; empty draft labels are not serialized.
+    client.stacks.create_index(mungos::mongodb::IndexModel::builder()
+      .keys(doc! {"config.portal_subdomains": 1})
+      .options(mungos::mongodb::options::IndexOptions::builder()
+        .name("portal_subdomain_unique".to_string()).unique(true)
+        .partial_filter_expression(doc! {"config.portal_subdomains": {"$type": "string"}}).build())
+      .build()).await?;
     Ok(client)
   }
 

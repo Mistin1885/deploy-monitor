@@ -182,8 +182,15 @@ pub async fn restore(stack: &Stack, version: &str) -> anyhow::Result<(StackRelea
         let id = docker(&["image", "inspect", "--format", "{{.Id}}", tag]).await?;
         if entry.image_ids.get(service) != Some(&id) { bail!("Retained image was changed; refusing to deploy it"); }
     }
-    let snapshot = root.join(format!("{}.json", entry.release.sequence));
+    let mut snapshot = root.join(format!("{}.json", entry.release.sequence));
     if !snapshot.is_file() { bail!("Retained Compose snapshot is missing"); }
+    // Preserve immutable images and historical ports, but enforce current ingress policy.
+    if stack.config.gateway_only || !stack.config.hub_notify_services.is_empty() {
+        let mut current = stack.clone(); current.config.port_overrides.clear();
+        let (config, path) = super::ports::apply(&current, &std::fs::read_to_string(&snapshot)?)?;
+        super::network::prepare(&current, &config).await?;
+        snapshot = path;
+    }
     let mut services = Vec::new();
     crate::docker::compose::parse_compose_services(&std::fs::read_to_string(&snapshot)?, &entry.project, &mut services)?;
     let release = entry.release.clone();

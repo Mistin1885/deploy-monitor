@@ -11,12 +11,13 @@ FALLBACK_PROMPT = '''Prepare this repository for Deploy Monitor (Docker Compose 
 Inspect the actual project before changing files. Preserve application behavior.
 1. Add or update Dockerfile, compose.yaml and .dockerignore at explicit repository-relative paths.
 2. Install dependencies from the project's manifests and lockfiles; update those files if dependencies are missing. Do not hardcode every language package in Dockerfile.
-3. Use a production start command, listen on 0.0.0.0 inside the container, and document the container port. Make the published port configurable (for example ${APP_PORT:-18080}:3000).
+3. Use a production start command, listen on 0.0.0.0 inside the container, and document the container port. Make the published port configurable (for example 127.0.0.1:${APP_PORT:-18080}:3000).
 4. Keep build context and COPY paths inside the repo. Do not rely on files from the developer's machine. Avoid privileged containers, host networking and Docker socket mounts.
 5. Preserve data with named volumes when needed. Do not put secrets or production data in the image/repository. Provide .env.example with placeholders; distinguish build-time public variables from server-only secrets.
 6. Keep an existing database or Supabase connection unless a change is explicitly requested. Do not reset databases, run destructive migrations or silently change authentication/data models.
 7. Add a health check only when it accurately tests this app. Verify docker compose config, build, startup and HTTP behavior; report what was actually tested.
-8. Return the exact Deploy Monitor settings: repository branch, run directory, Compose path, Dockerfile path, build context, environment variable names, ports and volumes.
+8. Cloudflare/Nginx ingress requires application bridge networking and loopback published ports. Host networking belongs only to the separately configured gateway. For optional Hub notifications, accept SERVICE_HUB_NOTIFY_URL and a per-service token supplied through secrets. Send with a bounded timeout; absent/offline Hub must never fail the main task, startup or health check. Do not publish notification ports, add Hub depends_on or embed tokens. Platform settings can attach selected services to its private notification network.
+9. Return the exact Deploy Monitor settings: repository branch, run directory, Compose path, Dockerfile path, build context, environment variable names, ports and volumes.
 Commit these changes or provide their full contents for review. Then I will refresh the source in Deploy Monitor and deploy again.
 If application architecture or database changes are required, explain them and ask for a decision before implementing them.'''
 

@@ -89,6 +89,8 @@ def verify_directory_auth(config, port):
             expect('Directory link preview is nonempty',isinstance(item['link'],list) and bool(item['link']),True)
         print(f'PASS: Directory returned {len(items)} deployments')
     check_directory(auth)
+    from verify_portal import verify_portal
+    verify_portal(config, port, auth, json_request, expect)
     from verify_automation import verify_automation
     verify_automation(port, auth, json_request, expect)
     # A short-lived test key proves service-to-service auth and is always revoked.

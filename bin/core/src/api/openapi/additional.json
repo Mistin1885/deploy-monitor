@@ -2120,6 +2120,175 @@
           }
         }
       }
+    },
+    "/api/portal/catalog": {
+      "get": {
+        "tags": [
+          "Service Hub"
+        ],
+        "summary": "Read complete deployment catalog (portal:read only)",
+        "description": "Optional pull-only integration. Hub being offline never affects deployment, health or alerts. No outbound requests. Authentication/local DB failures return non-2xx, never a successful empty inventory. No pagination. Consumers preserve last good state on failure and confirm missing IDs in successive complete snapshots before deleting routes. Public policy requires separate Cloudflare setup.",
+        "security": [
+          {
+            "PortalRead": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Complete inventory; Cache-Control: no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "schema_version",
+                    "snapshot_at",
+                    "complete",
+                    "settings",
+                    "deployments"
+                  ],
+                  "properties": {
+                    "schema_version": {
+                      "type": "integer",
+                      "description": "Catalog contract version.",
+                      "const": 1
+                    },
+                    "snapshot_at": {
+                      "type": "string",
+                      "description": "Time assembled, not runtime observation time.",
+                      "format": "date-time"
+                    },
+                    "complete": {
+                      "type": "boolean",
+                      "description": "True only after all inventory reads succeed. Failed/incomplete responses must not trigger deletion.",
+                      "const": true
+                    },
+                    "settings": {
+                      "type": "object",
+                      "description": "Non-secret domain and same-host networking conventions.",
+                      "properties": {
+                        "base_domain": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "Normalized PORTAL_BASE_DOMAIN; null if missing/invalid."
+                        },
+                        "gateway_network_mode": {
+                          "type": "string",
+                          "description": "Required separate gateway mode: host."
+                        },
+                        "upstream_host": {
+                          "type": "string",
+                          "description": "127.0.0.1 on the same server."
+                        },
+                        "notification_network": {
+                          "type": "string",
+                          "description": "Internal Docker network service-hub-notify."
+                        },
+                        "notification_url": {
+                          "type": "string",
+                          "description": "Future internal receiver URL; never probed."
+                        },
+                        "access_modes": {
+                          "type": "array",
+                          "description": "Requested policy choices.",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "private",
+                              "public"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "deployments": {
+                      "type": "array",
+                      "description": "All deployments including stopped/disabled/unconfigured. Confirmed deletions disappear from complete snapshots.",
+                      "items": {
+                        "$ref": "#/components/schemas/PortalCatalogDeployment"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing/invalid/disabled portal:read token."
+          },
+          "500": {
+            "description": "Local inventory failure; preserve last synchronized state."
+          }
+        }
+      }
+    },
+    "/api/portal/settings": {
+      "get": {
+        "tags": [
+          "Service Hub"
+        ],
+        "summary": "Read non-secret portal conventions",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Local data only; no Hub request."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Access denied."
+          }
+        }
+      }
+    },
+    "/api/portal/preview/{id}": {
+      "get": {
+        "tags": [
+          "Service Hub"
+        ],
+        "summary": "Preview local route eligibility for an authorized deployment",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Local data only; no Hub request."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Access denied."
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
     }
   },
   "schemas": {
@@ -2296,6 +2465,160 @@
         "tools",
         "default_tool"
       ]
+    },
+    "PortalCatalogEndpoint": {
+      "type": "object",
+      "properties": {
+        "endpoint_id": {
+          "type": "string",
+          "description": "Service Hub only. Stable route identity."
+        },
+        "name": {
+          "type": "string",
+          "description": "Website display name."
+        },
+        "service": {
+          "type": "string",
+          "description": "Compose service name."
+        },
+        "target_port": {
+          "type": "integer",
+          "description": "Container TCP port, not published host port."
+        },
+        "scheme": {
+          "type": "string",
+          "description": "Explicit upstream protocol.",
+          "enum": [
+            "http",
+            "https"
+          ]
+        },
+        "subdomain": {
+          "type": "string",
+          "description": "Service Hub only. One DNS label, combined with PORTAL_BASE_DOMAIN."
+        },
+        "access_mode": {
+          "type": "string",
+          "description": "Service Hub requested policy only. private = GitHub organization; public = no org check. Does not change Cloudflare or application authentication.",
+          "enum": [
+            "private",
+            "public"
+          ]
+        },
+        "primary": {
+          "type": "boolean",
+          "description": "Service Hub only. Main card link."
+        },
+        "public_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Service Hub derived HTTPS URL. Not proof of DNS, gateway or Access readiness."
+        },
+        "upstream_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Gateway only: confirmed running loopback binding on the same host. Nginx requires Linux host networking. Null if stopped, ambiguous, exposed, unknown or unconfigured. Never use in an end-user browser."
+        },
+        "route_status": {
+          "type": "string",
+          "description": "Local route eligibility; not external verification.",
+          "enum": [
+            "disabled",
+            "domain_not_configured",
+            "needs_configuration",
+            "unsafe_network",
+            "unavailable",
+            "no_loopback_binding",
+            "ready_for_gateway"
+          ]
+        },
+        "health_status": {
+          "type": "string",
+          "description": "unknown: running container is not an HTTP health check."
+        },
+        "external_verification": {
+          "type": "string",
+          "description": "not_performed: never contacts Hub or Cloudflare."
+        }
+      }
+    },
+    "PortalCatalogDeployment": {
+      "type": "object",
+      "properties": {
+        "deployment_id": {
+          "type": "string",
+          "description": "Stable deployment ID."
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name."
+        },
+        "description": {
+          "type": "string",
+          "description": "Description."
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Currently deployed retained version."
+        },
+        "updated_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Resource/config update time, UTC.",
+          "format": "date-time"
+        },
+        "deployed_at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Last successful DeployStack completion, UTC.",
+          "format": "date-time"
+        },
+        "runtime_status": {
+          "type": "string",
+          "description": "Monitor snapshot state; stopped/down records remain in inventory."
+        },
+        "observed_at": {
+          "type": "null",
+          "description": "No per-observation cache timestamp available. Do not substitute snapshot_at."
+        },
+        "portal_enabled": {
+          "type": "boolean",
+          "description": "Service Hub only. Directory visibility/routing intent. Does not start/stop containers or change port binding. Disabled deployments remain in inventory."
+        },
+        "gateway_only": {
+          "type": "boolean",
+          "description": "Desired loopback publishing on next Deploy, including image restore. Legacy defaults false; new records true. Does not prove current bindings."
+        },
+        "hub_notify_services": {
+          "type": "array",
+          "description": "Selected services attached to internal notification network on Deploy. Hub may be absent; no readiness dependency.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "network_status": {
+          "type": "string",
+          "description": "Observed binding exposure only; not a host firewall/daemon audit."
+        },
+        "endpoints": {
+          "type": "array",
+          "description": "Service Hub persistent routes, retained while stopped.",
+          "items": {
+            "$ref": "#/components/schemas/PortalCatalogEndpoint"
+          }
+        }
+      }
     }
   }
 }

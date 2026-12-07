@@ -64,10 +64,11 @@
   restoration with restoring database contents or bind-mounted host files.
 - Management-platform LAN ingress allows actual loopback / 10.255.0.0/16 peers only. Do not trust
   client forwarding headers or mount incoming webhook handlers. Keep local API docs.
-  The sole service-integration exception is GET/HEAD `/api/deployments/links`:
+  The legacy service-integration exception is GET/HEAD `/api/deployments/links`:
   allow container/service peers, but always require an enabled admin account's
   existing API-key or session authentication. Do not extend this exception to
-  other paths or methods; pin its gateway upstream URI to prevent SPA fallback.
+  other paths or methods except the explicitly authorized GET/HEAD `/api/portal/catalog`,
+  which requires the dedicated `portal:read` bearer token. Pin both upstream URIs.
   This restriction does not apply to deployed services or generated Gradio apps.
   They must accept normal published-port and Cloudflared/reverse-proxy connections;
   the user manages their access controls and publication separately.
@@ -123,3 +124,9 @@
   the host can run `bash servicemonitor/cicd.local.sh restart-runner` once.
   Restart refuses pending jobs or unrelated PIDs. New runners reload code only
   while idle. Do not claim policy changes are active until runner.json reports 2.
+
+## Service Hub integration
+
+- Read `servicemonitor/PORTAL.md` for the optional, pull-only integration. No Hub outage may fail a deployment or generate user-facing errors.
+- New managed deployments use bridge networking and loopback-only published ports. Preserve legacy bindings until explicitly reviewed and redeployed. Host networking belongs to the separate gateway, not arbitrary applications.
+- Selected services may join the internal notification network; never publish its receiver port or make Hub availability a startup dependency.

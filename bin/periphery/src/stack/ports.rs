@@ -54,6 +54,7 @@ pub fn rewrite(config: &str, overrides: &[StackPortOverride]) -> anyhow::Result<
 pub fn apply(stack: &Stack, config: &str) -> anyhow::Result<(String, PathBuf)> {
     if stack.id.is_empty() || !stack.id.bytes().all(|b| b.is_ascii_alphanumeric()) { bail!("Invalid deployment ID"); }
     let mut document = rewrite(config, &stack.config.port_overrides)?;
+    super::network::rewrite(stack, &mut document)?;
     let resolved = serde_yaml_ng::to_string(&document)?;
     // The generated document may contain secrets; keep it private and outside the Git checkout.
     let root = periphery_config().root_directory.join("port-overrides").join(&stack.id);
