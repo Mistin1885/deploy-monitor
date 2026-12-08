@@ -6,6 +6,7 @@ from pathlib import PurePosixPath
 from urllib.parse import quote, urlparse
 import yaml
 from providers import request_json
+from source_review import source_path, inspect_links, deployment_candidates
 
 FALLBACK_PROMPT = '''Prepare this repository for Deploy Monitor (Docker Compose on a Linux LAN server).
 Inspect the actual project before changing files. Preserve application behavior.
@@ -13,16 +14,18 @@ Inspect the actual project before changing files. Preserve application behavior.
 2. Install dependencies from the project's manifests and lockfiles; update those files if dependencies are missing. Do not hardcode every language package in Dockerfile.
 3. Use a production start command, listen on 0.0.0.0 inside the container, and document the container port. Make the published port configurable (for example 127.0.0.1:${APP_PORT:-18080}:3000).
 4. Keep build context and COPY paths inside the repo. Do not rely on files from the developer's machine. Avoid privileged containers, host networking and Docker socket mounts.
-5. Preserve data with named volumes when needed. Do not put secrets or production data in the image/repository. Provide .env.example with placeholders; distinguish build-time public variables from server-only secrets.
+5. Preserve data with named volumes when needed. If a specific host data path is requested, preserve that requirement and explain its exact bind mount and ownership needs; Deploy Monitor administrators can explicitly review /data/<directory> mappings. Do not put secrets or production data in the image/repository. Provide .env.example with placeholders; distinguish build-time public variables from server-only secrets.
 6. Keep an existing database or Supabase connection unless a change is explicitly requested. Do not reset databases, run destructive migrations or silently change authentication/data models.
 7. Add a health check only when it accurately tests this app. Verify docker compose config, build, startup and HTTP behavior; report what was actually tested.
 8. Cloudflare/Nginx ingress requires application bridge networking and loopback published ports. Host ports 9000–9100 are reserved; the future gateway listens on 127.0.0.1:9000. Service-to-service calls use Docker DNS, not host.docker.internal with loopback-bound ports. Host networking belongs only to the separately configured gateway. For optional Hub notifications, accept SERVICE_HUB_NOTIFY_URL and a per-service token supplied through secrets. Send with a bounded timeout; absent/offline Hub must never fail the main task, startup or health check. Do not publish notification ports, add Hub depends_on or embed tokens. Platform settings can attach selected services to its private notification network.
 9. Return the exact Deploy Monitor settings: repository branch, run directory, Compose path, Dockerfile path, build context, environment variable names, ports and volumes.
 Commit these changes or provide their full contents for review. Then I will refresh the source in Deploy Monitor and deploy again.
+Keep safe repository-internal relative symlinks. Identify broken, external or cyclic links individually and request review before removal or replacement. A fork alone does not repair links. Inspect existing Compose services: test/Playwright/proxy stacks may not be the intended application deployment.
 If application architecture or database changes are required, explain them and ask for a decision before implementing them.'''
 
 SECRET_PATTERNS = [
     (r'\b(?:gh[pousr]_[A-Za-z0-9_]{15,}|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]{15,}|AIza[A-Za-z0-9_-]{20,})','[REDACTED]'),
+    (r'(?im)(generated initial admin password[^\n]*:\s*)[^\s\n]+',r'\1[REDACTED]'),
     (r'(?i)(authorization\s*[:=]\s*)([^\n,]+)',r'\1[REDACTED]'),
     (r'(?i)((?:password|secret|api[_-]?key|token)\s*[=:]\s*[\"\x27]?)([^\s\"\x27,}\n]+)',r'\1[REDACTED]'),
     (r'(://[^/\s:@]+:)[^@\s]+@',r'\1[REDACTED]@'),
@@ -63,7 +66,46 @@ def deployment_path(path):
         raise ValueError('Assistant edits are restricted to Dockerfile, Compose, .dockerignore and .env.example.')
     return path
 
-def validate_files(files):
+def bind_mount(value, service):
+    if isinstance(value, str):
+        parts=value.split(':'); source=parts[0]
+        if not source.startswith(('/','.','~','$')) and 'docker.sock' not in value: return None
+        if len(parts) not in (2,3) or (len(parts)==3 and parts[2] not in ('ro','rw')):
+            raise ValueError('Host mounts need an explicit source:target[:ro|rw] mapping')
+        target=parts[1]; read_only=len(parts)==3 and parts[2]=='ro'
+    elif isinstance(value, dict):
+        if value.get('type')!='bind':
+            if value.get('type') not in ('volume','tmpfs') or str(value.get('source','')).startswith(('/','.','~','$')):
+                raise ValueError('Unsupported volume definition')
+            return None
+        if set(value)-{'type','source','target','read_only','bind'} or set(value.get('bind') or {})-{'create_host_path'}:
+            raise ValueError('Advanced bind mount options require manual setup')
+        source=value.get('source',''); target=value.get('target',''); read_only=value.get('read_only',False)
+        if not isinstance(read_only,bool): raise ValueError('Mount read_only must be boolean')
+    else: raise ValueError('Invalid volume definition')
+    if not isinstance(source,str) or not source.startswith('/data/'):
+        raise ValueError('Reviewed host storage is restricted to an explicit /data/<directory> path; other host paths require manual setup')
+    source_path(source[1:])
+    if not isinstance(target,str) or not target.startswith('/') or target=='/':
+        raise ValueError('Host mount needs an absolute container directory other than /')
+    source_path(target[1:])
+    if 'docker.sock' in source+target:
+        raise ValueError('Docker socket mounts are outside assistant deployment preparation')
+    return dict(service=service,source=source,target=target,read_only=read_only)
+
+def host_mounts(files):
+    mounts=[]
+    for file in files:
+        if file['path'].endswith(('.yaml','.yml')):
+            data=yaml.safe_load(file['contents'])
+            if not isinstance(data,dict): continue
+            for name,service in (data.get('services') or {}).items():
+                for volume in service.get('volumes',[]):
+                    mount=bind_mount(volume,name)
+                    if mount and mount not in mounts: mounts.append(mount)
+    return mounts
+
+def validate_files(files, allow_bind_mounts=False):
     if not isinstance(files,list) or not 1<=len(files)<=12: raise ValueError('Provide 1–12 deployment files')
     from script_apps import validate_bundle, ROOT
     generated = validate_bundle(files)
@@ -98,12 +140,8 @@ def validate_files(files):
                     safe_path(entry.get('path','') if isinstance(entry,dict) else entry)
                 if s.get('extends'): raise ValueError('Compose extends requires manual review')
                 for v in s.get('volumes',[]):
-                    if isinstance(v,dict):
-                        if v.get('type')=='bind': raise ValueError('Use named volumes; host bind mounts require manual setup')
-                    elif isinstance(v,str):
-                        source=v.split(':')[0]
-                        if source.startswith(('/','.','~','$')) or 'docker.sock' in v:
-                            raise ValueError('Use named volumes; host bind mounts require manual setup')
+                    if bind_mount(v,name) and not allow_bind_mounts:
+                        raise ValueError('Host storage needs an administrator review of the exact /data directory and container mapping. Do not silently substitute a named volume.')
                 build=s.get('build')
                 if build:
                     context=build.get('context','.') if isinstance(build,dict) else build
@@ -128,7 +166,7 @@ class Github:
         return self.request('commits/'+quote(branch,safe=''))['sha']
 
     def file(self,path,commit):
-        path=safe_path(path)
+        path=source_path(path)
         if PurePosixPath(path).name.startswith('.env') and not path.endswith('.env.example'):
             raise ValueError('Secret environment files are excluded')
         if any(x in path.lower() for x in ['credential','id_rsa','.pem','.key']): raise ValueError('Sensitive file is excluded')
@@ -156,12 +194,14 @@ class Github:
             contents=redact(contents)[:6000]
             if size+len(contents)>18000: break
             files.append({'path':path,'contents':contents}); size+=len(contents)
-        links=[x['path'] for x in tree.get('tree',[]) if x.get('mode')=='120000']
-        blockers=['This repository contains symbolic links ('+', '.join(links[:5])+'). Platform-managed source staging cannot copy symbolic links. Ask the author to provide a dedicated tool repository with regular files, or commit and manage deployment files in the repository.'] if links else []
-        return dict(repo=self.repo,branch=branch,commit=sha,paths=paths,files=files,truncated=tree.get('truncated',False) or len(entries)>3000,script_blockers=blockers)
+        links=inspect_links(self,tree)
+        blockers=[f"Source link {link['path']} is {link['status']}; use propose_source_repair for a reviewed source change, or review repository-managed deployment files." for link in links if link['status']!='safe']
+        return dict(repo=self.repo,branch=branch,commit=sha,paths=paths,files=files,
+                    truncated=tree.get('truncated',False) or len(entries)>3000,
+                    symlinks=links,script_blockers=blockers,deployment_candidates=deployment_candidates(paths))
 
-    def commit(self,branch,expected,files,message):
-        validate_files(files)
+    def commit(self,branch,expected,files,message,allow_bind_mounts=False):
+        validate_files(files,allow_bind_mounts=allow_bind_mounts)
         if self.head(branch)!=expected: raise ValueError('Repository changed since review. Inspect and review the new version.')
         parent=self.request('git/commits/'+expected)
         tree=self.request('git/trees',dict(base_tree=parent['tree']['sha'],tree=[

@@ -7,7 +7,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import PurePosixPath
 import providers
-from deployment import FALLBACK_PROMPT, Github, redact, repo_name, safe_path, validate_files
+from deployment import FALLBACK_PROMPT, Github, redact, repo_name, safe_path, validate_files, host_mounts
+from source_review import prepare_repairs, commit_repairs, source_path
 import script_apps
 from store import DEFAULTS, BudgetError, fingerprint, month, uid
 from diagnostics import failed_logs, failure_kind, needs_deploy, service_evidence, port_report, overlaps, network_report
@@ -19,13 +20,16 @@ Never request API keys, Git tokens or passwords in chat. Ask users to use the se
 You may read authorized resources, diagnose errors, prepare deployment files and propose operations. ONLY a human confirmation through the UI may apply changes.
 A proposed action is not an executed action. Never claim deployment success without a completed platform job and actual service evidence.
 Use existing dependencies/manifests and production start commands. Do not invent files, ports, credentials, health endpoints, database schemas or successful checks.
-Do not edit application source, package manifests, locks, database migrations or business logic. Produce a specific developer-AI handoff for these changes.
+Do not edit application source, package manifests, locks, database migrations or business logic. Produce a specific developer-AI handoff for these changes. The sole source-repair exception is propose_source_repair: it can propose removal of an inspected symlink or replacement with its existing internal text target, with a path-by-path UI review before any Git write.
 For Python functions or Python/Bash command-line tools, offer Script Web App with one or more explicitly selected tools in one website. If there is no confirmed selection for this source, before preparing ANY script files or create/update proposal call select_script_tools with the candidate task-level entries, friendly titles, descriptions and evidence from source/README. This presents a checkbox review to the user; stop and wait. Never assume all callable functions are public features, never select internal helpers just because their signatures work, and never treat a chat reply as the UI selection. If the user already named desired features, still present those entries for confirmation. Use the confirmed IDs, exact entry identities and default_tool from the current Script selection state below; only include the selected tools, all enabled. A changed source commit or entry requires a new selection review. An unchanged inspected commit retains the selection. After confirmation, reuse the provided inspection ID and selected IDs; do not repeat inspection or selection merely because a new chat turn started. Use reselect=true only when the user asks to change the chosen features. Shared requirements/system packages must work for all selected tools; otherwise recommend separate Deployments. One selection confirms features only, not creation or deployment; normal action reviews remain required.
 For each selected tool, Inspect source and call analyze_script; do not infer file inputs from a str annotation or guess Bash arguments. Use prepare_script_app for an existing deployment, or create_deployment with deployment_type=script_web and script_config for a new one. The deterministic generator owns the Gradio wrapper; never write its code yourself. Explain inputs, downloads, dependencies and assumptions. For interactive input, desktop automation or unsupported signatures, provide developer_handoff with the exact required changes. Manual Script setup works without AI. No Publish step exists: save settings, then review Deploy separately.
 First inspect_repository before preparing files or creating a deployment, unless the current Script selection state already contains an inspected source; reuse that inspection. Use read_repository_file when needed; avoid rereading unchanged files.
 Keep generated files small and specific. Only Dockerfile, Compose, .dockerignore and .env.example are editable.
 Gateway request body size is portal_max_body_size, default 1g (1k–100g, integer k/m/g). Saving changes gateway policy without redeploy. This does not override Cloudflare or app upload limits. Network policy: Cloudflare Access only protects traffic through its hostname. Direct IP:port can bypass it. All managed deployments enforce gateway_only=true (including History restore); use bridge networks, which binds every published port to 127.0.0.1 on Deploy. Public portal routes also keep loopback bindings. Only the separately managed Nginx/cloudflared gateway should use host networking; never give arbitrary workloads host networking to reach localhost. Docker Engine 28+ is required. Read check_ports network evidence before explaining network readiness. Use propose_portal_settings to propose reviewed subdomains, private/public policy and notification services. Never disable gateway_only, including for admins. Host ports 9000–9100 are reserved; container target ports are unrestricted. The future Nginx listener is 127.0.0.1:9000. Loopback service ports are not reachable through host.docker.internal from bridge containers; use existing Compose service DNS or an explicitly configured shared internal network. Keep authenticated Deploy Monitor catalog/links API access from host and bridge services. Legacy containers are unchanged until Deploy. Services selected for notifications join the internal service-hub-notify bridge, and get SERVICE_HUB_NOTIFY_URL=http://service-hub-notify:8080/api/v1/notifications. The Hub receiver uses that alias and no published port. Never expose the notification API or add a depends_on/health/startup gate on Hub. Notifications are optional best-effort with bounded timeout; unavailable Hub must not fail the application task or deployment. Generated script wrappers resolve the signed Access JWT through the private Hub identity endpoint, persist only the verified user UUID with each job, and send optional task success/failure notifications. Missing identity or an offline Hub must not prevent task execution. Never trust a browser-supplied X-Hub-User-Id. Tokens are per service, supplied in secure Environment settings; never invent or reuse the catalog token. Setting private/public only requests gateway/Cloudflare policy; it does not verify public reachability.
-Use named volumes for persistent data. Preserve external databases/Supabase. Do not add privileged or host access, destructive commands, hooks or database reset steps.
+Prefer named volumes unless the user requests a host directory. Do not silently replace a requested /data path with a named volume. Administrators can prepare exact /data/<directory> bind mounts; the UI requires separate explicit approval of the mappings before saving or committing. Other host paths, Docker sockets, privileged access, hooks and destructive commands remain outside assistant scope. Preserve external databases/Supabase.
+Inspect symlinks individually. Safe relative links resolving inside the repository are preserved by staging; do not demand that users delete these or create another repository. For broken, cyclic, external or uninspected links, explain the exact paths/targets and impact, ask whether the user wants a repair, then use propose_source_repair to show a review. Never remove test fixtures just because their names look disposable. Never claim a plain fork fixes symlinks or grants Git write permission. If the configured token is read-only, retain the reviewed repair and offer the exact manual changes; do not retry a failed push blindly. Changed source requires reinspection; a chat yes is not execution approval.
+Inspect deployment_candidates and actual Compose services before choosing a file. Existing Compose may launch Playwright, screenshots, benchmarks or development proxies rather than the application. Explain this and prepare a production/trial Compose using the inspected Dockerfile as appropriate. Missing production Compose is a setup task, not proof the repository cannot deploy.
+Preserve concrete user requirements (host storage, local URL, requested app/features) across turns. State what is draft validation, build success, container health and actual HTTP/browser verification. First-login password changes must be completed by the user; never request or disclose the generated password in chat.
 If an error occurs, investigate logs and configuration, identify evidence, validate a revised deployment draft, and explain the change. Developer handoff prompts are for an external coding AI with repository access only: include source filenames, necessary code/README/dependency changes and acceptance tests. Never include Deploy Monitor instructions, UI navigation, platform tool calls, owner groups, creation/deploy approvals or credentials in that prompt. After a repository handoff stop and wait for the user to commit and push changes, then use Pull & retry. That button inspects the latest branch commit; it never deploys by itself. Do not repeat failed steps without new evidence.
 When the user says start, first inspect container existence. If any service has no container, prepare Deploy at the pinned commit (first deployment), not Start. Start only resumes existing containers; stop never means destroy.
 When redeploy source is ambiguous, ask current or latest. Never silently switch source revision.
@@ -55,6 +59,7 @@ TOOLS=[
  tool('get_logs','Read recent runtime logs and latest deployment job logs.',{'stack':S},['stack']),
  tool('inspect_repository','Inspect a fixed GitHub commit. For an existing deployment pass stack. Otherwise pass repo, branch and optional admin Git account.',{'stack':S,'repo':S,'branch':S,'account':S}),
  tool('read_repository_file','Read one text file from the inspected source commit.',{'inspection':S,'path':S},['inspection','path']),
+ tool('propose_source_repair','Prepare a human-reviewed GitHub symlink repair only. Ask about the intended change first. Does not write source, save settings or deploy. Safe internal symlinks normally need no repair.',{'inspection':S,'changes':{'type':'array','minItems':1,'maxItems':12,'items':{'type':'object','additionalProperties':False,'properties':{'path':S,'operation':{'type':'string','enum':['remove','materialize']},'reason':S},'required':['path','operation','reason']}}},['inspection','changes']),
  tool('prepare_files','Save a deployment-only draft for human review. No live settings or repository changes occur.',{'stack':S,'inspection':S,'compose_path':S,'files':FILES,'summary':S},['stack','inspection','compose_path','files','summary']),
  tool('create_deployment','Propose a new Deployment, never start it. For script_web use script_config and an empty files list; the platform generates the Gradio wrapper.',{'inspection':S,'name':S,'server_id':S,'owner_group_id':S,'run_directory':S,'compose_path':S,'files':FILES,'deployment_type':{'type':'string','enum':['application','script_web']},'script_config':script_apps.SCRIPT_SCHEMA},['inspection','name','server_id','files']),
  tool('select_script_tools','Ask the user which task-level tools to offer on the website. Creates a selection card and stops. No tool is selected automatically.',{'inspection':S,'reselect':{'type':'boolean'},'candidates':{'type':'array','minItems':1,'maxItems':12,'items':{'type':'object','additionalProperties':False,'properties':{k:script_apps.TOOL_SCHEMA['properties'][k] for k in ('id','title','description','language','mode','entry','function')},'required':['id','title','description','language','mode','entry']} }},['inspection','candidates']),
@@ -252,7 +257,7 @@ class Assistant:
                 if result['commit']==previous:
                     return dict(status='unchanged',commit=result['commit'],message='No new commit found on '+old['branch']+'. Commit and push the repository changes to this branch, then use Pull & retry. No AI retry or deployment was started.')
                 id=uid()
-                item=dict(id=id,repo=gh.repo,branch=old['branch'],commit=result['commit'],stack=old.get('stack',''),account=context['account'],paths=result['paths'],script_blockers=result.get('script_blockers',[]))
+                item=dict(id=id,repo=gh.repo,branch=old['branch'],commit=result['commit'],stack=old.get('stack',''),account=context['account'],paths=result['paths'],script_blockers=result.get('script_blockers',[]),symlinks=result.get('symlinks',[]))
                 latest['inspections'][id]=item
                 latest['retry_inspection']=id
                 self.store.put('session',latest['id'],latest,core.user['id'])
@@ -342,13 +347,38 @@ class Assistant:
         if path.startswith('drafts/') and path.endswith('/plan') and method=='POST':
             draft=self.owned('draft',path.split('/')[1],user)
             return self.plan_files(core,draft,body)
+        if path.startswith('actions/') and path.endswith('/refresh') and method=='POST':
+            with self.lock:
+                old=self.owned('action',path.split('/')[1],user)
+                if old['session'] in self.running: raise ValueError('Wait for the current task to finish')
+                if old['status']!='pending' or old['expires']>=time.time(): raise ValueError('Only expired pending reviews can be refreshed')
+                if not self.store.policy(user)['enabled']: raise PermissionError('AI action access was revoked')
+                p=old['payload']
+                if p.get('host_mounts') and not user['admin']: raise PermissionError('Host storage review requires an administrator')
+                if p.get('stack'):
+                    stack=core.api('read','GetStack',{'stack':p['stack']})
+                    if fingerprint(stack['config'])!=old['snapshot']: raise ValueError('Deployment changed. Prepare a new review.')
+                if old['kind']=='source_repair' or (old['kind']=='files' and p.get('mode')=='repo'):
+                    gh,_=self.github(core,p.get('stack',''),p['repo'],p.get('account',''))
+                    if gh.repo!=p['repo'] or gh.head(p['branch'])!=p['commit']: raise ValueError('Repository changed. Inspect the new source before reviewing.')
+                result=self.action(core,{'id':old['session']},old['kind'],p,old['confirm_text'],old['summary'],old.get('snapshot'))
+                old['status']='superseded'; self.store.put('action',old['id'],old,user['id'])
+                return result
         if path.startswith('actions/') and path.endswith('/confirm') and method=='POST':
             action=self.owned('action',path.split('/')[1],user)
             if body.get('confirm_text')!=action['confirm_text']: raise ValueError('Confirmation text must match the deployment name')
+            mounts=action['payload'].get('host_mounts',[])
+            if mounts and (not user['admin'] or body.get('approve_host_mounts')!=mounts):
+                raise PermissionError('An administrator must explicitly approve these exact host storage mappings')
+            if action['kind']=='source_repair' and body.get('approve_source_changes') is not True:
+                raise ValueError('Review and explicitly approve the listed source changes before committing')
             if not self.store.policy(user)['enabled']: raise PermissionError('AI action access was revoked; use manual controls')
             with self.lock:
                 if action['session'] in self.running: raise ValueError('Wait for the current assistant task to finish')
                 action=self.store.claim_action(action['id'],user['id'])
+                action['approved_host_mounts']=mounts
+                action['approved_source_changes']=body.get('approve_source_changes') is True
+                self.store.put('action',action['id'],action,user['id'])
                 task=self.new_task(user,action['session'],'operation')
                 self.running.add(action['session'])
             self.pool.submit(self.execute_action,core,action,task)
@@ -456,7 +486,7 @@ class Assistant:
             # Existing deployments inspect their pinned revision until the user chooses a new source.
             result=gh.inspect(config.get('commit') or branch)
             item=dict(id=uid(),repo=gh.repo,branch=branch,commit=result['commit'],stack=body.get('stack',''),
-                      account=context['account'],paths=result['paths'],script_blockers=result.get('script_blockers',[]),created=time.time(),owner=core.user['id'])
+                      account=context['account'],paths=result['paths'],script_blockers=result.get('script_blockers',[]),symlinks=result.get('symlinks',[]),created=time.time(),owner=core.user['id'])
             self.store.put('script_inspection',item['id'],item,core.user['id'])
             scripts=[p for p in item['paths'] if p.endswith(('.py','.sh')) and not p.startswith(script_apps.ROOT+'/')][:200]
             requirements=[p for p in item['paths'] if p.endswith('.txt') and 'requirement' in p.lower()][:30]
@@ -640,17 +670,27 @@ class Assistant:
             existing=self.store.get('session',s['id']).get('inspections',{}).values()
             matched=next((v for v in reversed(list(existing)) if all(v.get(k)==value for k,value in dict(repo=gh.repo,branch=branch,commit=result['commit'],stack=a.get('stack',''),account=context['account']).items())),None)
             id=matched['id'] if matched else uid()
-            item=dict(id=id,repo=gh.repo,branch=branch,commit=result['commit'],stack=a.get('stack',''),account=context['account'],paths=result['paths'],script_blockers=result.get('script_blockers',[]))
+            item=dict(id=id,repo=gh.repo,branch=branch,commit=result['commit'],stack=a.get('stack',''),account=context['account'],paths=result['paths'],script_blockers=result.get('script_blockers',[]),symlinks=result.get('symlinks',[]))
             with self.lock:
                 current=self.store.get('session',s['id']); current['inspections'][id]=item
                 self.store.put('session',s['id'],current,core.user['id'])
             result['paths']=result['paths'][:150]
             return dict(inspection=id,**result)
         if name=='read_repository_file':
-            i=self.inspection(s,a['inspection']); path=safe_path(a['path'])
+            i=self.inspection(s,a['inspection']); path=source_path(a['path'])
             if path not in i['paths']: raise ValueError('File was not in the inspected tree')
             gh,_=self.github(core,i['stack'],i['repo'],i['account'])
             return dict(path=path,contents=redact(gh.file(path,i['commit']))[:20000])
+        if name=='propose_source_repair':
+            i=self.inspection(s,a['inspection'])
+            gh,_=self.github(core,i.get('stack',''),i['repo'],i.get('account',''))
+            changes=prepare_repairs(gh,i,a['changes'])
+            stack=core.api('read','GetStack',{'stack':i['stack']}) if i.get('stack') else None
+            payload=dict(inspection=i['id'],repo=i['repo'],branch=i['branch'],commit=i['commit'],account=i.get('account',''),changes=changes)
+            if stack: payload['stack']=resource_id(stack)
+            return self.action(core,s,'source_repair',payload,stack['name'] if stack else i['repo'],
+                'Review symlink source changes. Commit only the listed paths; deployment remains a separate review.',
+                fingerprint(stack['config']) if stack else None)
         if name=='select_script_tools':
             return self.select_script_tools(core,s,a)
         if name in ('analyze_script','prepare_script_app'):
@@ -674,7 +714,7 @@ class Assistant:
                 target=stack['config']
                 if target.get('run_directory') not in (None,'','.') or target.get('files_on_host') or target.get('linked_repo') or target.get('swarm_id') or target.get('git_provider')!='github.com':
                     raise ValueError('Script Web App requires a direct GitHub deployment with run directory .; choose a separate Deployment for this tool.')
-            validate_files(a['files']); safe_path(a['compose_path'])
+            validate_files(a['files'],allow_bind_mounts=core.user['admin']); safe_path(a['compose_path'])
             compose_source=str(PurePosixPath(stack['config'].get('run_directory') or '.')/a['compose_path'])
             if a['compose_path'] not in [f['path'] for f in a['files']] and compose_source not in i['paths']:
                 raise ValueError('Compose path does not exist in source or prepared files')
@@ -687,6 +727,7 @@ class Assistant:
                 managed=next((m['contents'] for m in stack['config'].get('managed_files',[]) if m['path']==f['path']),None)
                 before[f['path']]=managed if managed is not None else (gh.file(path,i['commit']) if path in i['paths'] else None)
             draft['before']=before
+            draft['host_mounts']=host_mounts(a['files'])
             self.store.put('draft',draft['id'],draft,core.user['id'])
             self.event(s['id'],'draft',a['summary'],draft=draft['id'])
             return {'draft_id':draft['id'],'status':'draft_only','validation':'YAML and deployment policy checked; no Docker build has run.'}
@@ -708,7 +749,8 @@ class Assistant:
             if a['files']:
                 setup=next((f for f in a['files'] if f.get('path')==script_apps.SETUP),None)
                 if setup: self.require_script_selection(s,i,json.loads(setup['contents']))
-                validate_files(a['files'])
+                validate_files(a['files'],allow_bind_mounts=core.user['admin'])
+                if i.get('script_blockers'): raise ValueError(' '.join(i['script_blockers']))
             directory=a.get('run_directory','.') or '.'
             if directory!='.': safe_path(directory)
             compose=safe_path(a['compose_path'])
@@ -717,7 +759,7 @@ class Assistant:
             config=dict(server_id=a['server_id'],git_provider='github.com',git_https=True,repo=i['repo'],git_account=i['account'],
                 branch=i['branch'],commit=i['commit'],run_directory=directory,file_paths=[compose],managed_files=a['files'],
                 config_files=[{'path':f['path']} for f in a['files'] if f['path']!=compose],run_build=True,auto_pull=False,auto_update=False,destroy_before_deploy=False,portal_enabled=True,gateway_only=True)
-            return self.action(core,s,'create',{'name':a['name'],'config':config,'owner_group_id':owner},a['name'],'Create deployment settings. This does not start containers.')
+            return self.action(core,s,'create',{'name':a['name'],'config':config,'owner_group_id':owner,'host_mounts':host_mounts(a['files'])},a['name'],'Create deployment settings. This does not start containers.')
         if name=='propose_operation':
             if a['operation'] not in ('start','stop','redeploy'): raise ValueError('Unsupported operation')
             stack=core.api('read','GetStack',{'stack':a['stack']})
@@ -752,6 +794,9 @@ class Assistant:
     def plan_files(self,core,draft,body):
         mode=body.get('mode')
         if mode not in ('platform','repo'): raise ValueError('Choose platform or repository')
+        if mode=='platform' and draft['inspection'].get('script_blockers'):
+            raise ValueError(' '.join(draft['inspection']['script_blockers']))
+        validate_files(draft['files'],allow_bind_mounts=core.user['admin'])
         stack=core.api('read','GetStack',{'stack':draft['stack']})
         if fingerprint(stack['config'])!=draft['snapshot']: raise ValueError('Deployment changed. Ask the assistant to refresh the draft.')
         gh,_=self.github(core,draft['stack'])
@@ -759,7 +804,7 @@ class Assistant:
         message=body.get('commit_message','Prepare deployment files')
         if not isinstance(message,str) or not 1<=len(message.strip())<=500: raise ValueError('Provide a commit message of 1–500 characters')
         payload=dict(draft=draft['id'],stack=draft['stack'],mode=mode,commit_message=message,
-                     repo=draft['inspection']['repo'],branch=draft['inspection']['branch'],commit=draft['inspection']['commit'],files=draft['files'],before=draft['before'])
+                     repo=draft['inspection']['repo'],branch=draft['inspection']['branch'],commit=draft['inspection']['commit'],files=draft['files'],before=draft['before'],host_mounts=host_mounts(draft['files']))
         return self.action(core,{'id':draft['session']},'files',payload,draft['name'],
                            'Commit reviewed files to GitHub' if mode=='repo' else 'Save reviewed platform-managed deployment files',draft['snapshot'])
 
@@ -772,23 +817,31 @@ class Assistant:
             try:
                 core=Core(core.auth)
                 if core.api('read','GetCoreInfo').get('ui_write_disabled'): raise PermissionError('Platform writes are disabled')
+                mounts=payload.get('host_mounts',[])
+                if mounts and (not core.user['admin'] or action.get('approved_host_mounts')!=mounts):
+                    raise PermissionError('Exact host storage approval is missing or administrator access was revoked')
                 if stack_id:
                     stack=core.api('read','GetStack',{'stack':stack_id})
                     if fingerprint(stack['config'])!=action['snapshot']: raise ValueError('Deployment settings changed since review; prepare a new action')
                 self.event(session,'progress','Executing confirmed '+action['kind'])
                 if action['kind']=='create':
-                    result=core.api('write','CreateStack',payload)
+                    files=payload['config'].get('managed_files',[])
+                    if files:
+                        validate_files(files,allow_bind_mounts=bool(mounts))
+                        if host_mounts(files)!=mounts: raise ValueError('Host mappings changed since review')
+                    result=core.api('write','CreateStack',{k:v for k,v in payload.items() if k!='host_mounts'})
                     stack_id=resource_id(result)
                     with self.lock:
                         s=self.store.get('session',session); s['stack']=stack_id; self.store.put('session',session,s,core.user['id'])
                     action['result']={'stack':stack_id,'message':'Deployment created. Review and confirm Deploy to start it.'}
                 elif action['kind']=='files':
-                    draft=self.owned('draft',payload['draft'],core.user); validate_files(draft['files'])
+                    draft=self.owned('draft',payload['draft'],core.user); validate_files(draft['files'],allow_bind_mounts=bool(mounts))
+                    if host_mounts(draft['files'])!=mounts: raise ValueError('Host mappings changed since review')
                     gh,_=self.github(core,stack_id,write=payload['mode']=='repo')
                     config=merge_file_settings(stack['config'],draft,payload['mode'])
                     if payload['mode']=='repo':
                         paths=[dict(path=str(PurePosixPath(stack['config'].get('run_directory') or '.')/f['path']),contents=f['contents']) for f in draft['files']]
-                        sha=gh.commit(payload['branch'],payload['commit'],paths,payload['commit_message'])
+                        sha=gh.commit(payload['branch'],payload['commit'],paths,payload['commit_message'],allow_bind_mounts=bool(mounts))
                         # Record external success before updating platform configuration. Never push again on a later failure.
                         action['result']={'commit':sha,'message':'GitHub commit created; applying Stack file settings.'}
                         self.store.put('action',action['id'],action,core.user['id'])
@@ -796,6 +849,14 @@ class Assistant:
                     else: config.update(commit=payload['commit'])
                     core.api('write','UpdateStack',{'id':stack_id,'config':config})
                     action['result']=(action.get('result') or {}) | {'message':'Files and deployment settings saved. Containers were not redeployed.'}
+                elif action['kind']=='source_repair':
+                    if action.get('approved_source_changes') is not True: raise ValueError('Source change approval is missing')
+                    gh,_=self.github(core,stack_id or '',payload['repo'],payload.get('account',''),write=True)
+                    if gh.repo!=payload['repo']: raise ValueError('Repository changed since review')
+                    sha=commit_repairs(gh,payload['branch'],payload['commit'],payload['changes'])
+                    action['result']={'commit':sha,'message':'Reviewed source changes committed. Reinspect this commit before preparing settings; no containers or deployment pins were changed.'}
+                    self.store.put('action',action['id'],action,core.user['id'])
+                    self.event(session,'assistant','Source repair committed at '+sha+'. Continue the conversation to inspect the new source and review the deployment setup.')
                 elif action['kind']=='portal':
                     core.api('write','UpdateStack',{'id':stack_id,'config':payload['config']})
                     action['result']={'stack':stack_id,'message':'Portal metadata saved. Network changes require a separate Deploy review. Hub availability was not checked.'}
@@ -830,6 +891,9 @@ class Assistant:
                                 action['result'].update(message='Platform job failed. Review the evidence below.',evidence=evidence)
                                 raise ValueError('Platform execution failed: '+(evidence[-3000:] or 'No detailed error was returned.'))
                             break
+                        action['result'].update(message='Docker deployment is still running. Do not submit another deployment.',
+                            last_checked=time.time(),stages=[str(log.get('stage','')) for log in result.get('logs',[])][-8:])
+                        self.store.put('action',action['id'],action,core.user['id'])
                         time.sleep(2)
                     else: raise ValueError('Platform job is still running. Check Updates; do not submit it again.')
                     services=core.api('read','ListStackServices',{'stack':stack_id})

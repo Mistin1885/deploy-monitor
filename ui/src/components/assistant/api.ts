@@ -10,6 +10,7 @@ export async function ai<T = any>(path: string, body?: unknown): Promise<T> {
     body: body === undefined ? undefined : JSON.stringify(body), credentials: 'include',
   });
   const value = await response.json().catch(() => ({ error: 'Assistant is unavailable' }));
+  if (response.status === 401) throw new Error('Your session expired. Sign in again, then reopen this conversation. Saved drafts and reviews are retained; an already submitted deployment may still be running.');
   if (!response.ok) throw new Error(value.error || 'Assistant request failed');
   return value;
 }
@@ -28,7 +29,7 @@ export function useAIStatus() {
 }
 export const DEFAULT_PROMPT = `Prepare this GitHub repository for Deploy Monitor, using Docker Compose on a Linux LAN server.
 Inspect the real code and preserve application behavior. Add/update Dockerfile, compose.yaml and .dockerignore at explicit repository-relative paths. Install language dependencies from manifests and lockfiles. Use a production start command and listen on 0.0.0.0 inside the container. Document the container port and a configurable published port.
-Keep build context/COPY paths inside the repository. Avoid privileged mode, host networking, Docker socket mounts and dependencies on the developer's machine. Use named volumes for persistent data. Never commit secrets or production data. Provide .env.example placeholders, distinguishing public build-time variables from server-only secrets.
+Keep build context/COPY paths inside the repository. Avoid privileged mode, host networking, Docker socket mounts and dependencies on the developer's machine. Prefer named volumes; preserve a specifically requested host data path and explain its bind mount/ownership needs. Administrators can review exact /data/<directory> mappings. Never commit secrets or production data. Provide .env.example placeholders, distinguishing public build-time variables from server-only secrets. Preserve safe internal relative symlinks; request review of exact broken/external/cyclic links before changing source. Inspect Compose services before choosing a test/development stack for deployment.
 Preserve existing databases and Supabase. Do not reset data or silently change application architecture, authentication or schemas; explain required changes first.
 Validate Docker Compose configuration, build, startup and HTTP behavior. Report which checks actually ran.
 Return the exact Deploy Monitor settings: branch, run directory, Compose path, Dockerfile path, build context, environment variable names, port mappings and volumes. Commit reviewed files or provide their contents so I can add them myself, refresh the source and deploy again.`;

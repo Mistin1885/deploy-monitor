@@ -117,6 +117,7 @@ class Workflow:
         drafts = [d for d in self.store.list('draft', self.user['id']) if d['session'] == self.session][:4]
         source={**source, 'paths':source.get('paths', [])[:150], 'path_count':len(source.get('paths', []))}
         return dict(deployment=s.get('stack', ''), source=source,
+                    capabilities=dict(review_host_storage=self.user['admin'],source_repairs='Exact inspected symlinks only; UI approval and real Git write permission required'),
                     latest_retry_inspection=s.get('retry_inspection', ''),
                     feature_selection={k: selection[k] for k in ('id', 'inspection', 'commit', 'status', 'candidates', 'selected', 'default_tool') if k in selection},
                     actions=[{**{k: a[k] for k in ('id', 'kind', 'status', 'summary', 'expires', 'error') if k in a}, 'result':{k:a.get('result', {})[k] for k in ('message','update_id','stack','commit') if k in a.get('result', {})}} for a in actions],

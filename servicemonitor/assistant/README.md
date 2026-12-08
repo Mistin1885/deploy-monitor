@@ -153,16 +153,51 @@ complete detector for every application-specific secret. Review repositories and
 avoid logging secrets. No provider keys or user bearer tokens are stored in sessions.
 
 Platform-managed files overlay an isolated copy of a clean Git checkout. Staging
-rejects symlinks, limits source size/file count and never alters the cached checkout.
+preserves relative symlinks whose resolved targets stay inside the repository,
+rejects broken/cyclic/external/.git links, limits source size/file count and never
+alters the cached checkout. It never recursively follows links during copying.
+Managed overlays cannot traverse or replace symlinks; review source repairs first.
 Named volumes preserve application data. Staged source directories under
 `.assistant-sources/<stack-id>/` are retained in v1; monitor disk usage and review
 old stages manually rather than deleting paths that a workload may still reference.
 The existing Deployment Info editor can save platform files without AI access.
 Its name-confirmed Use repository files control removes overlays after you commit
 the files and select the intended source in Config; it never deploys automatically.
-Repository-managed files avoid this staging requirement. Managed drafts reject host
-bind mounts, privileged access and custom volume-driver host options; configure
-advanced deployments manually after reviewing their effects.
+Repository-managed files avoid this staging requirement. Administrators can prepare
+host bind mounts under explicit `/data/<directory>` paths. Action cards list service,
+host path, container path and read/write mode and require an unchecked-by-default
+consent checkbox plus normal name confirmation. The backend verifies exact mappings,
+then rechecks administrator status before writing. Other host paths, Docker sockets,
+privileged access and custom volume-driver host options remain rejected. This is
+reviewed host access, not proof of host path ownership or symlink safety; no host
+permissions/directories are automatically changed by the review operation.
+
+### Source recovery and review continuity
+
+Inspection reports actual symlink blob targets and resolves them against the Git
+tree at the pinned commit. Safe links are not blockers. Up to 32 link targets are
+read automatically; unresolved/truncated evidence stays uninspected, never safe.
+Deployment candidates include Dockerfiles and Compose variants with test/development
+hints; actual service contents must still be inspected before choosing a file.
+
+`propose_source_repair` is a narrow exception to deployment-only editing. It prepares
+up to 12 exact inspected symlink changes: remove the link, or materialize its existing
+internal regular text target. The model cannot supply new application code. The UI
+shows path, original target, reason, proposed contents or deletion impact. Separate
+source consent and name confirmation are required. Git credentials stay server-side;
+actual repository/group write permission and branch policy still apply. Execution
+rechecks branch HEAD, target content and symlink identity, commits only reviewed paths
+and never force-pushes. It does not change deployment pins or restart services.
+Read-only accounts can use the retained review for manual repository edits instead.
+
+Expired pending actions can be refreshed without a model call. Refresh rechecks
+deployment/source drift where relevant, supersedes the old action, and discards all
+prior consent. Completed/failed/unknown operations cannot be replayed through refresh.
+Running deployment actions expose the last successful status check and available
+stage names, with an explicit message when Docker has not returned logs yet. This
+does not claim to stream build output. Authentication errors explain that saved
+conversations/reviews survive re-login; already submitted Docker jobs may continue.
+Known bootstrap admin-password log messages are redacted before entering model context.
 
 ## Validation
 
