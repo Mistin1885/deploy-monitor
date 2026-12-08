@@ -26,6 +26,7 @@ from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 import providers
 from deployment import redact
 from store import BudgetError
+from context_budget import ContextLimitError, inspection_context, request_budget
 
 VERSION = 1
 HISTORY_BYTES = 60000
@@ -108,6 +109,7 @@ class Workflow:
     def facts(self):
         s = self.app.owned('session', self.session, self.user)
         selection = self.store.get('script_selection', s.get('script_selection', ''), {})
+        branch_selection = self.store.get('branch_selection', s.get('branch_selection', ''), {})
         inspections = s.get('inspections', {})
         source_id = s.get('retry_inspection') or selection.get('inspection')
         source = inspections.get(source_id, {})
@@ -115,8 +117,9 @@ class Workflow:
             source = list(inspections.values())[-1]
         actions = [a for a in self.store.list('action', self.user['id']) if a['session'] == self.session][:6]
         drafts = [d for d in self.store.list('draft', self.user['id']) if d['session'] == self.session][:4]
-        source={**source, 'paths':source.get('paths', [])[:150], 'path_count':len(source.get('paths', []))}
+        source=inspection_context(source)
         return dict(deployment=s.get('stack', ''), source=source,
+                    branch_selection={k:branch_selection[k] for k in ('id','repo','branch','commit','status','default_branch','requested_branch') if k in branch_selection},
                     capabilities=dict(review_host_storage=self.user['admin'],source_repairs='Exact inspected symlinks only; UI approval and real Git write permission required'),
                     latest_retry_inspection=s.get('retry_inspection', ''),
                     feature_selection={k: selection[k] for k in ('id', 'inspection', 'commit', 'status', 'candidates', 'selected', 'default_tool') if k in selection},
@@ -152,6 +155,8 @@ class Workflow:
     def model(self, state):
         if self.stopped():
             return dict(status='cancelled')
+        saved=self.store.config()
+        self.cfg.update({key:saved[key] for key in ('task_limit','context_limit','max_calls')})
         if state['steps'] >= self.cfg['max_calls']:
             return dict(status='needs_input', waiting=dict(kind='limit', message='This turn reached its step limit. Send a message to continue from saved context.'))
         # Imported here to preserve service's Core mocking and avoid a cycle.
@@ -165,14 +170,19 @@ class Workflow:
         system += '\nOriginal user request, retain unless the user changes it: ' + state.get('origin', '')
         system += '\nUse the inspected source ID in the workflow state. A resume message is not an approval. Read changed source before proposing settings.'
         blocks = bounded_blocks(state['blocks'])
-        history = providers.initial_history(self.cfg['provider'], system, [dict(role='user', text='Continue this deployment conversation using the current state and the retained exchanges below.')]) + [m for block in blocks for m in block]
+        prefix = providers.initial_history(self.cfg['provider'], system, [dict(role='user', text='Continue this deployment conversation using the current state and the retained exchanges below.')])
+        history = prefix + [m for block in blocks for m in block]
+        # Account for current facts and tool schemas too, dropping whole exchanges only.
+        while len(blocks) > 1 and request_budget(system, history, TOOLS, self.cfg['max_output']) > self.cfg['context_limit']:
+            blocks.pop(0)
+            history = prefix + [m for block in blocks for m in block]
         before = len(history)
         self.publish('reasoning')
         try:
             text, calls = self.app.model(self.core.user, self.task['id'], self.cfg, system, history, TOOLS)
         except BudgetError as e:
             self.app.event(self.session, 'error', str(e) + ' Saved context and reviews are retained.')
-            return dict(status='needs_input', waiting=dict(kind='budget', message=str(e)))
+            return dict(status='needs_input', waiting=dict(kind='context' if isinstance(e, ContextLimitError) else 'budget', message=str(e)))
         if text:
             self.app.event(self.session, 'assistant', redact(text))
         if not calls and not text:
@@ -231,7 +241,7 @@ class Workflow:
                     issues.append(dict(tool=call['name'], error=result['error']))
                     self.app.event(self.session, 'progress', result['error'])
                 if isinstance(result, dict):
-                    for key, kind in [('action_id','action'), ('draft_id','draft'), ('port_review','ports'), ('script_selection','features')]:
+                    for key, kind in [('action_id','action'), ('draft_id','draft'), ('port_review','ports'), ('script_selection','features'), ('branch_selection','branch')]:
                         if result.get(key):
                             waiting = dict(kind=kind, reference=result[key])
                             break

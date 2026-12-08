@@ -14,14 +14,14 @@ export async function ai<T = any>(path: string, body?: unknown): Promise<T> {
   if (!response.ok) throw new Error(value.error || 'Assistant request failed');
   return value;
 }
-export type Usage = { enabled: boolean; limit: number; used: number; reserved: number; remaining: number; remaining_percent: number; threshold: number; period: string; calls: number; cost: number | null; timezone: string };
+export type Usage = { enabled: boolean; limit: number; limit_source: 'user' | 'default'; used: number; reserved: number; remaining: number; remaining_percent: number; threshold: number; period: string; calls: number; cost: number | null; timezone: string };
 export type Status = { enabled: boolean; provider: string; model: string; usage: Usage; fallback_prompt: string };
 export type SourceFile = { path: string; contents: string };
 export type Draft = { id: string; name: string; summary: string; files: SourceFile[]; before: Record<string, string | null>; inspection: { repo: string; branch: string; commit: string }; compose_path: string };
 export type Action = { id: string; kind: string; status: string; confirm_text: string; summary: string; expires: number; error?: string; result?: any; payload: any };
 export type Message = { recovery?: import('./recovery').Recovery; selection?: string; report?: import('./ports').PortReport; stack?: string; id: string; kind: string; text: string; action?: string; draft?: string; result?: any };
 export type Task = { id: string; status: string; kind: string; cancel: boolean; error?: string };
-export type Session = { workflow?: { engine: string; phase: string; version: number };  script_selections?: import('./script-selection').ScriptSelection[]; id: string; title: string; stack: string; messages: Message[]; actions: Action[]; drafts: Draft[]; tasks: Task[] };
+export type Session = { workflow?: { engine: string; phase: string; version: number }; branch_selections?: import('./branch-selection').BranchSelection[]; script_selections?: import('./script-selection').ScriptSelection[]; id: string; title: string; stack: string; messages: Message[]; actions: Action[]; drafts: Draft[]; tasks: Task[] };
 
 export function useAIStatus() {
   const user = useUser().data;

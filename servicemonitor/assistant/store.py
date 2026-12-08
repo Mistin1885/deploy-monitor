@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from cryptography.fernet import Fernet
 
 DEFAULTS = dict(enabled=False, provider='openai', model='', api_key='', tested='',
-    default_limit=1000000, task_limit=200000, max_output=4096, max_calls=24,
+    default_limit=1000000, task_limit=200000, context_limit=200000, max_output=4096, max_calls=24,
     debug_attempts=2, auto_debug=True, input_rate=None, output_rate=None,
     cached_rate=None, cache_write_rate=None)
 
@@ -98,7 +98,8 @@ class Store:
     def policy(self, user):
         cfg = self.config()
         p = dict(enabled=True, limit=cfg['default_limit'], threshold=25)
-        return p | self.get('policy',user['id'],{})
+        saved = self.get('policy',user['id'],{})
+        return p | saved | dict(limit_source='user' if 'limit' in saved else 'default', default_limit=cfg['default_limit'])
 
     def usage(self, user):
         p = self.policy(user)

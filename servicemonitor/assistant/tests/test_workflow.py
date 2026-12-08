@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from store import Store, DEFAULTS, BudgetError
 from service import Assistant
+from context_budget import ContextLimitError
 from workflow import Workflow, PrivateSerializer, PrivateSqliteSaver, bounded_blocks, thread_id
 
 USER = dict(id='alice', username='alice', admin=False)
@@ -130,6 +131,35 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(result['status'], 'needs_input', result)
         self.assertEqual(self.store.get('session','s')['workflow']['phase'], 'waiting_limit')
         self.core.api.assert_not_called()
+
+    def test_context_pause_resumes_existing_checkpoint_with_new_limit(self):
+        first = self.run_turn([ContextLimitError('Context budget per call is too small')])
+        self.assertEqual(first['status'], 'needs_input')
+        self.assertEqual(self.store.get('session','s')['workflow']['phase'], 'waiting_context')
+        self.store.save_config(self.store.config(True) | {'context_limit':350000})
+        self.app.event('s', 'user', 'Continue with the saved context budget.')
+        with patch.object(self.app, 'run_tool') as tool:
+            second = self.run_turn([('Continued with the saved request.', [])])
+            tool.assert_not_called()
+        self.assertEqual(second['status'], 'completed')
+        task = self.app.new_task(USER, 's', 'chat')
+        self.assertEqual(Workflow(self.app, self.core, task).cfg['context_limit'],350000)
+        self.assertIn('CSV reports', self.model_inputs[-1][0])
+
+    def test_branch_review_stops_remaining_calls_and_resumes_without_replay(self):
+        calls = [dict(id='inspect',name='inspect_repository',arguments={'repo':'owner/repo'}),
+                 dict(id='later',name='list_servers',arguments={})]
+        with patch.object(self.app, 'run_tool', return_value={'branch_selection':'branch-1'}) as tool:
+            first = self.run_turn([('', calls)])
+            self.assertEqual(tool.call_count,1)
+        self.assertEqual(first['status'],'needs_input')
+        self.assertEqual(self.store.get('session','s')['workflow']['phase'],'waiting_branch')
+        self.app.event('s','user','The branch card is confirmed.')
+        with patch.object(self.app,'run_tool') as tool:
+            second = self.run_turn([('Continue from the confirmed branch.',[])])
+            tool.assert_not_called()
+        self.assertEqual(second['status'],'completed')
+        self.assertIn('branch-1',json.dumps(self.model_inputs[-1][1]))
 
     def test_tool_failures_reach_repo_repair_limit(self):
         self.store.save_config(self.store.config(True) | {'debug_attempts':0})

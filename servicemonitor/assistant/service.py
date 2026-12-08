@@ -11,6 +11,7 @@ from deployment import FALLBACK_PROMPT, Github, redact, repo_name, safe_path, va
 from source_review import prepare_repairs, commit_repairs, source_path
 import script_apps
 from store import DEFAULTS, BudgetError, fingerprint, month, uid
+from context_budget import ContextLimitError, inspection_context, request_budget
 from diagnostics import failed_logs, failure_kind, needs_deploy, service_evidence, port_report, overlaps, network_report
 
 SYSTEM = '''You are Deploy Monitor's deployment assistant. Respond in the user's language; UI labels are English.
@@ -24,6 +25,7 @@ Do not edit application source, package manifests, locks, database migrations or
 For Python functions or Python/Bash command-line tools, offer Script Web App with one or more explicitly selected tools in one website. If there is no confirmed selection for this source, before preparing ANY script files or create/update proposal call select_script_tools with the candidate task-level entries, friendly titles, descriptions and evidence from source/README. This presents a checkbox review to the user; stop and wait. Never assume all callable functions are public features, never select internal helpers just because their signatures work, and never treat a chat reply as the UI selection. If the user already named desired features, still present those entries for confirmation. Use the confirmed IDs, exact entry identities and default_tool from the current Script selection state below; only include the selected tools, all enabled. A changed source commit or entry requires a new selection review. An unchanged inspected commit retains the selection. After confirmation, reuse the provided inspection ID and selected IDs; do not repeat inspection or selection merely because a new chat turn started. Use reselect=true only when the user asks to change the chosen features. Shared requirements/system packages must work for all selected tools; otherwise recommend separate Deployments. One selection confirms features only, not creation or deployment; normal action reviews remain required.
 For each selected tool, Inspect source and call analyze_script; do not infer file inputs from a str annotation or guess Bash arguments. Use prepare_script_app for an existing deployment, or create_deployment with deployment_type=script_web and script_config for a new one. The deterministic generator owns the Gradio wrapper; never write its code yourself. Explain inputs, downloads, dependencies and assumptions. For interactive input, desktop automation or unsupported signatures, provide developer_handoff with the exact required changes. Manual Script setup works without AI. No Publish step exists: save settings, then review Deploy separately.
 First inspect_repository before preparing files or creating a deployment, unless the current Script selection state already contains an inspected source; reuse that inspection. Use read_repository_file when needed; avoid rereading unchanged files.
+inspect_repository first presents a repository branch selection card. Stop when branch_selection is returned. The user must confirm the branch in that card, even if they named it in chat. Never guess main or master. After confirmation use the exact branch_selection branch in the authoritative state; omit branch and reselect on continuation. A previous request to reselect is fulfilled by the card and must not be repeated after confirmation. Confirmation selects source for inspection only, not Git writes, creation or deployment. Preserve the user's requested scope, including read-only verification.
 Keep generated files small and specific. Only Dockerfile, Compose, .dockerignore and .env.example are editable.
 Gateway request body size is portal_max_body_size, default 1g (1k–100g, integer k/m/g). Saving changes gateway policy without redeploy. This does not override Cloudflare or app upload limits. Network policy: Cloudflare Access only protects traffic through its hostname. Direct IP:port can bypass it. All managed deployments enforce gateway_only=true (including History restore); use bridge networks, which binds every published port to 127.0.0.1 on Deploy. Public portal routes also keep loopback bindings. Only the separately managed Nginx/cloudflared gateway should use host networking; never give arbitrary workloads host networking to reach localhost. Docker Engine 28+ is required. Read check_ports network evidence before explaining network readiness. Use propose_portal_settings to propose reviewed subdomains, private/public policy and notification services. Never disable gateway_only, including for admins. Host ports 9000–9100 are reserved; container target ports are unrestricted. The future Nginx listener is 127.0.0.1:9000. Loopback service ports are not reachable through host.docker.internal from bridge containers; use existing Compose service DNS or an explicitly configured shared internal network. Keep authenticated Deploy Monitor catalog/links API access from host and bridge services. Legacy containers are unchanged until Deploy. Services selected for notifications join the internal service-hub-notify bridge, and get SERVICE_HUB_NOTIFY_URL=http://service-hub-notify:8080/api/v1/notifications. The Hub receiver uses that alias and no published port. Never expose the notification API or add a depends_on/health/startup gate on Hub. Notifications are optional best-effort with bounded timeout; unavailable Hub must not fail the application task or deployment. Generated script wrappers resolve the signed Access JWT through the private Hub identity endpoint, persist only the verified user UUID with each job, and send optional task success/failure notifications. Missing identity or an offline Hub must not prevent task execution. Never trust a browser-supplied X-Hub-User-Id. Tokens are per service, supplied in secure Environment settings; never invent or reuse the catalog token. Setting private/public only requests gateway/Cloudflare policy; it does not verify public reachability.
 Prefer named volumes unless the user requests a host directory. Do not silently replace a requested /data path with a named volume. Administrators can prepare exact /data/<directory> bind mounts; the UI requires separate explicit approval of the mappings before saving or committing. Other host paths, Docker sockets, privileged access, hooks and destructive commands remain outside assistant scope. Preserve external databases/Supabase.
@@ -57,7 +59,7 @@ TOOLS=[
  tool('check_ports','Read Compose port settings and server container usage; suggest alternatives without changing settings.',{'stack':S},['stack']),
  tool('propose_port_change','After the user chooses a host port, prepare a reviewed Stack port override. Never deploy automatically.',{'stack':S,'service':S,'target':{'type':'integer'},'published':{'type':'integer'},'protocol':{'type':'string','enum':['tcp','udp']}},['stack','service','target','published','protocol']),
  tool('get_logs','Read recent runtime logs and latest deployment job logs.',{'stack':S},['stack']),
- tool('inspect_repository','Inspect a fixed GitHub commit. For an existing deployment pass stack. Otherwise pass repo, branch and optional admin Git account.',{'stack':S,'repo':S,'branch':S,'account':S}),
+ tool('inspect_repository','Offer a branch confirmation card, then inspect its confirmed source. For an existing deployment pass stack; otherwise repo and optional admin account. Omit branch to use GitHub default/confirmed branch. Never guess a branch. Use reselect only when the user requests another source or a fresh revision.',{'stack':S,'repo':S,'branch':S,'account':S,'reselect':{'type':'boolean'}}),
  tool('read_repository_file','Read one text file from the inspected source commit.',{'inspection':S,'path':S},['inspection','path']),
  tool('propose_source_repair','Prepare a human-reviewed GitHub symlink repair only. Ask about the intended change first. Does not write source, save settings or deploy. Safe internal symlinks normally need no repair.',{'inspection':S,'changes':{'type':'array','minItems':1,'maxItems':12,'items':{'type':'object','additionalProperties':False,'properties':{'path':S,'operation':{'type':'string','enum':['remove','materialize']},'reason':S},'required':['path','operation','reason']}}},['inspection','changes']),
  tool('prepare_files','Save a deployment-only draft for human review. No live settings or repository changes occur.',{'stack':S,'inspection':S,'compose_path':S,'files':FILES,'summary':S},['stack','inspection','compose_path','files','summary']),
@@ -148,6 +150,7 @@ class Assistant:
         result['actions']=[a for a in self.store.list('action',s['owner']) if a['session']==s['id']]
         result['drafts']=[a for a in self.store.list('draft',s['owner']) if a['session']==s['id']]
         result['script_selections']=[a for a in self.store.list('script_selection',s['owner']) if a['session']==s['id']]
+        result['branch_selections']=[a for a in self.store.list('branch_selection',s['owner']) if a['session']==s['id']]
         # Older conversations still receive a concrete recovery control without rewriting history.
         result['messages']=[dict(m) for m in s['messages']]
         names={t['name'].replace('_',' ').capitalize() for t in TOOLS}
@@ -280,7 +283,7 @@ class Assistant:
         if cfg['provider'] not in ('openai','claude','gemini'): raise ValueError('Unsupported provider')
         if not isinstance(cfg['model'],str) or len(cfg['model'])>150 or not re.fullmatch(r'[A-Za-z0-9._:/-]*',cfg['model']): raise ValueError('Invalid model ID')
         if not isinstance(cfg['api_key'],str) or len(cfg['api_key'])>1024: raise ValueError('Invalid API key')
-        for key,lo,hi in [('default_limit',0,1000000000),('task_limit',1000,1000000),('max_output',256,16384),('max_calls',1,30),('debug_attempts',0,3)]:
+        for key,lo,hi in [('default_limit',0,1000000000),('task_limit',1000,1000000),('context_limit',32000,1000000),('max_output',256,16384),('max_calls',1,30),('debug_attempts',0,3)]:
             if not isinstance(cfg[key],int) or isinstance(cfg[key],bool) or not lo<=cfg[key]<=hi: raise ValueError('Invalid '+key)
         for key in ('enabled','auto_debug'):
             if not isinstance(cfg[key],bool): raise ValueError('Invalid '+key)
@@ -325,16 +328,22 @@ class Assistant:
                 id=path.split('/')[-1]
                 users=core.api('read','ListUsers')
                 if not any(resource_id(u)==id for u in users): raise ValueError('User not found')
-                if not isinstance(body.get('limit'),int) or not 0<=body['limit']<=1000000000 or not isinstance(body.get('enabled'),bool): raise ValueError('Invalid user allowance')
-                p=self.store.get('policy',id,{}) | dict(limit=body['limit'],enabled=body['enabled'])
+                use_default=body.get('use_default',False)
+                if not isinstance(use_default,bool) or not isinstance(body.get('enabled'),bool): raise ValueError('Invalid user allowance')
+                if not use_default and (not isinstance(body.get('limit'),int) or isinstance(body['limit'],bool) or not 0<=body['limit']<=1000000000): raise ValueError('Invalid user allowance')
+                p=self.store.get('policy',id,{}) | dict(enabled=body['enabled'])
+                if use_default: p.pop('limit',None)
+                else: p['limit']=body['limit']
                 self.store.put('policy',id,p,id)
-                return p
+                return self.store.policy({'id':id})
         if path=='sessions' and method=='GET':
             return [dict(id=s['id'],title=s['title'],stack=s.get('stack','')) for s in self.store.list('session',user['id'],50)]
         if path.startswith('sessions/') and method=='GET':
             return self.public_session(self.owned('session',path.split('/')[-1],user))
         if path.startswith('script-selections/') and path.endswith('/confirm') and method=='POST':
             return self.confirm_script_selection(core,path.split('/')[1],body)
+        if path.startswith('branch-selections/') and path.endswith('/confirm') and method=='POST':
+            return self.confirm_branch_selection(core,path.split('/')[1],body)
         if path=='recovery/pull-retry' and method=='POST': return self.pull_retry(core,body)
         if path=='chat' and method=='POST': return self.start_chat(core,body)
         if path.startswith('tasks/') and path.endswith('/cancel') and method=='POST':
@@ -384,6 +393,54 @@ class Assistant:
             self.pool.submit(self.execute_action,core,action,task)
             return task
         raise ValueError('Unknown assistant endpoint')
+
+    def repository_branch(self,core,session,gh,context,args):
+        """A chat/tool argument can suggest a branch, never confirm it."""
+        config=context.get('config') or {}
+        binding=dict(repo=gh.repo,stack=args.get('stack',''),account=context['account'],
+                     snapshot=fingerprint(config) if config else '')
+        requested=args.get('branch') or ''
+        with self.lock:
+            current=self.owned('session',session['id'],core.user)
+            previous=self.store.get('branch_selection',current.get('branch_selection',''),{})
+            same=all(previous.get(k)==v for k,v in binding.items())
+            # A model may repeat its pre-card reselect argument after resuming.
+            # Consume the confirmed source once before allowing a new review.
+            if same and (not args.get('reselect') or not previous.get('inspected')) and previous.get('status')=='confirmed' and (not requested or requested==previous['branch']):
+                return previous
+            if same and previous.get('status')=='pending' and (not requested or requested==previous['requested_branch']):
+                return previous
+            options=gh.branches()
+            suggested=requested or config.get('branch') or options['default_branch']
+            review=dict(id=uid(),owner=core.user['id'],session=session['id'],**binding,**options,
+                        requested_branch=suggested,branch='',commit='',status='pending',created=time.time(),
+                        pinned_commit=config.get('commit',''))
+            if previous:
+                previous['status']='superseded'; self.store.put('branch_selection',previous['id'],previous,core.user['id'])
+            self.store.put('branch_selection',review['id'],review,core.user['id'])
+            current['branch_selection']=review['id']; self.store.put('session',current['id'],current,core.user['id'])
+            self.event(current['id'],'branch_selection','Confirm the repository branch before inspection.',selection=review['id'])
+            return review
+
+    def confirm_branch_selection(self,core,id,body):
+        with self.lock:
+            review=self.owned('branch_selection',id,core.user)
+            session=self.owned('session',review['session'],core.user)
+            if session['id'] in self.running: raise ValueError('Wait for the assistant to finish before confirming the branch.')
+            if session.get('branch_selection')!=id or review['status']!='pending':
+                raise ValueError('This branch selection is no longer pending. Request a new source inspection.')
+            gh,context=self.github(core,review['stack'],review['repo'],review['account'])
+            config=context.get('config') or {}
+            if gh.repo!=review['repo'] or context['account']!=review['account'] or (fingerprint(config) if config else '')!=review['snapshot']:
+                raise ValueError('Deployment source or Git account changed. Request a new branch selection.')
+            branch=body.get('branch')
+            commit=gh.branch_head(branch)
+            if config.get('commit') and branch==config.get('branch'):
+                commit=gh.head(config['commit'])
+            review.update(status='confirmed',branch=branch,commit=commit)
+            self.store.put('branch_selection',id,review,core.user['id'])
+            self.event(session['id'],'user',f'Confirmed repository branch {review["repo"]}: {branch}, commit {commit}. Source inspection only; deployment still requires review.')
+            return dict(status='confirmed',branch=branch,commit=commit)
 
     def select_script_tools(self,core,session,args):
         inspection=self.inspection(session,args['inspection'])
@@ -529,9 +586,17 @@ class Assistant:
         raise ValueError('Model did not complete the tool round-trip. Select a tool-calling model and retry.')
 
     def model(self,user,task,cfg,system,history,tools,test=False):
+        # Financial/context boundaries always come from saved admin settings,
+        # including subsequent calls in an already running task or a connection test.
+        saved=self.store.config()
+        cfg=cfg | {key:saved[key] for key in ('task_limit','context_limit','max_calls')}
         # UTF-8 bytes plus protocol overhead are a conservative reservation, not a price estimate.
-        amount=len(json.dumps([system,history,tools],ensure_ascii=False).encode())+2048+cfg['max_output']
-        if amount>200000: raise ValueError('Context limit reached. Start a new focused conversation; drafts are retained.')
+        amount=request_budget(system,history,tools,cfg['max_output'])
+        limit=cfg.get('context_limit',DEFAULTS['context_limit'])
+        if amount>limit:
+            raise ContextLimitError(f'This request needs a conservative context budget of {amount:,}; Context budget per call is {limit:,}. '
+                'Ask an admin to adjust that setting within the model capacity, then continue this conversation. '
+                'Tokens per task is a separate cumulative limit. Saved context and drafts are retained.')
         reservation=self.store.reserve(user,task,cfg,amount,test)
         try:
             text,calls,usage=providers.call(cfg,system,history,tools)
@@ -665,8 +730,13 @@ class Assistant:
                 elif len(accounts)==1: account=accounts[0]['username']
                 elif accounts: return {'needs_input':'Choose a GitHub account before inspecting this repository.','accounts':[r['username'] for r in accounts]}
             gh,context=self.github(core,a.get('stack',''),a.get('repo',''),account)
-            branch=a.get('branch') or (context.get('config') or {}).get('branch') or 'main'
-            result=gh.inspect(branch)
+            review=self.repository_branch(core,s,gh,context,a)
+            if review['status']!='confirmed':
+                return dict(branch_selection=review['id'],status='awaiting_branch_selection',
+                            message='Stop and let the user confirm a branch in the card. Do not inspect or prepare files until confirmed.')
+            branch=review['branch']
+            result=gh.inspect(review['commit'])
+            result['branch']=branch
             existing=self.store.get('session',s['id']).get('inspections',{}).values()
             matched=next((v for v in reversed(list(existing)) if all(v.get(k)==value for k,value in dict(repo=gh.repo,branch=branch,commit=result['commit'],stack=a.get('stack',''),account=context['account']).items())),None)
             id=matched['id'] if matched else uid()
@@ -674,8 +744,9 @@ class Assistant:
             with self.lock:
                 current=self.store.get('session',s['id']); current['inspections'][id]=item
                 self.store.put('session',s['id'],current,core.user['id'])
-            result['paths']=result['paths'][:150]
-            return dict(inspection=id,**result)
+                review['inspected']=True
+                self.store.put('branch_selection',review['id'],review,core.user['id'])
+            return dict(inspection=id,**inspection_context(result))
         if name=='read_repository_file':
             i=self.inspection(s,a['inspection']); path=source_path(a['path'])
             if path not in i['paths']: raise ValueError('File was not in the inspected tree')

@@ -16,6 +16,7 @@ export default function AssistantUsage() {
   return <Stack gap="md">
     <Group justify="space-between"><Text fw={600}>Your AI usage</Text><Text size="sm">{usage.period} · {usage.timezone}</Text></Group>
     <Text>{count(usage.used)} / {count(usage.limit)} tokens used</Text>
+    <Text size="sm">Monthly limit source: {usage.limit_source === 'user' ? 'custom user allowance' : 'Default monthly tokens'}.</Text>
     <Progress value={usage.limit ? Math.min(100, 100 * usage.used / usage.limit) : 0} color={usage.remaining_percent <= usage.threshold ? 'orange' : 'green'} aria-label="Monthly token usage" />
     <Group justify="space-between"><Text size="sm">{count(usage.remaining)} available</Text><Text size="sm">{count(usage.reserved)} reserved</Text></Group>
     <Text size="sm">{count(usage.calls)} model requests this month. Chats, tool rounds and auto-debug all count toward your allowance.</Text>

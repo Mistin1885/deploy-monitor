@@ -5,8 +5,8 @@ import { notifications } from '@mantine/notifications';
 import { ai, count, cost } from '@/components/assistant/api';
 import AssistantUsage from '@/components/assistant/usage';
 
-type Config = { enabled: boolean; provider: string; model: string; has_key: boolean; api_key?: string; default_limit: number; task_limit: number; max_output: number; max_calls: number; debug_attempts: number; auto_debug: boolean; input_rate: number | null; output_rate: number | null; cached_rate: number | null; cache_write_rate: number | null };
-type Policy = { id: string; username: string; enabled: boolean; limit: number; threshold: number };
+type Config = { enabled: boolean; provider: string; model: string; has_key: boolean; api_key?: string; default_limit: number; task_limit: number; context_limit: number; max_output: number; max_calls: number; debug_attempts: number; auto_debug: boolean; input_rate: number | null; output_rate: number | null; cached_rate: number | null; cache_write_rate: number | null };
+type Policy = { id: string; username: string; enabled: boolean; limit: number; threshold: number; limit_source: 'user' | 'default'; default_limit: number };
 type UsageRow = { owner: string; username: string; tokens: number; reserved: number; calls: number; tasks: number; cost: number | null; unpriced_calls: number; unknown_calls: number };
 type TaskUsage = { owner: string; username: string; task: string; provider: string; model: string; kind: string; status: string; tokens: number; reserved: number; calls: number };
 type Report = { users: UsageRow[]; total: UsageRow; policies: Policy[]; task_usage: TaskUsage[] };
@@ -14,18 +14,21 @@ type Report = { users: UsageRow[]; total: UsageRow; policies: Policy[]; task_usa
 function UserPolicy({ policy, usage, onSaved }: { policy: Policy; usage?: UsageRow; onSaved: () => void }) {
   const [limit, setLimit] = useState<number | string>(policy.limit);
   const [enabled, setEnabled] = useState(policy.enabled);
+  const [useDefault, setUseDefault] = useState(policy.limit_source === 'default');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { setLimit(policy.limit); setEnabled(policy.enabled); }, [policy.limit, policy.enabled]);
+  useEffect(() => { setLimit(policy.limit); setEnabled(policy.enabled); setUseDefault(policy.limit_source === 'default'); }, [policy.limit, policy.enabled, policy.limit_source]);
   return <Table.Tr>
     <Table.Td><Text size="sm">{policy.username}</Text></Table.Td>
     <Table.Td><Switch aria-label={`AI access for ${policy.username}`} checked={enabled} onChange={e => setEnabled(e.currentTarget.checked)} /></Table.Td>
-    <Table.Td><NumberInput aria-label={`Monthly token limit for ${policy.username}`} value={limit} onChange={setLimit} min={0} max={1000000000} allowDecimal={false} thousandSeparator w={160} /></Table.Td>
+    <Table.Td><Stack gap="xs"><Switch label="Use default monthly tokens" checked={useDefault} onChange={e => setUseDefault(e.currentTarget.checked)} />
+      <NumberInput aria-label={`Monthly token limit for ${policy.username}`} value={useDefault ? policy.default_limit : limit} disabled={useDefault} onChange={setLimit} min={0} max={1000000000} allowDecimal={false} thousandSeparator w={160} />
+      <Text size="xs">{useDefault ? 'Follows saved Default monthly tokens' : 'Custom user limit overrides the default'}</Text></Stack></Table.Td>
     <Table.Td>{count(usage?.tokens || 0)}</Table.Td><Table.Td>{count(usage?.reserved || 0)}</Table.Td>
     <Table.Td>{count(usage?.calls || 0)}</Table.Td><Table.Td>{count(usage?.tasks || 0)}</Table.Td>
     <Table.Td>{usage ? cost(usage.cost) : '$0.0000'}{!!usage?.unpriced_calls && <Text size="xs">{usage.unpriced_calls} unpriced requests</Text>}</Table.Td>
-    <Table.Td><Button size="xs" variant="default" loading={busy} disabled={Number(limit) === policy.limit && enabled === policy.enabled} onClick={async () => {
+    <Table.Td><Button size="xs" variant="default" loading={busy} disabled={useDefault === (policy.limit_source === 'default') && (useDefault || Number(limit) === policy.limit) && enabled === policy.enabled} onClick={async () => {
       setBusy(true);
-      try { await ai(`admin/users/${policy.id}`, { limit: Number(limit), enabled }); onSaved(); }
+      try { await ai(`admin/users/${policy.id}`, { limit: Number(limit), enabled, use_default: useDefault }); onSaved(); }
       catch (e) { notifications.show({ color: 'red', message: (e as Error).message }); } finally { setBusy(false); }
     }}>Save</Button></Table.Td>
   </Table.Tr>;
@@ -64,9 +67,11 @@ export default function SettingsAssistant() {
     <Stack className="bordered-light" p="lg" bdrs="md">
       <Text fw={600}>Usage limits & auto-debug</Text>
       <SimpleGrid cols={{ base: 1, sm: 2, xl: 3 }}>
-        {([['default_limit', 'Default monthly tokens', 0, 1000000000], ['task_limit', 'Tokens per task', 1000, 1000000], ['max_output', 'Maximum output per call', 256, 16384], ['max_calls', 'Model calls per task', 1, 30], ['debug_attempts', 'Automatic repair attempts', 0, 3]] as const).map(([key, label, min, max]) => <NumberInput key={key} label={label} value={cfg[key]} onChange={v => set(key, Number(v))} min={min} max={max} allowDecimal={false} thousandSeparator />)}
+        {([['default_limit', 'Default monthly tokens', 0, 1000000000], ['task_limit', 'Tokens per task', 1000, 1000000], ['context_limit', 'Context budget per call', 32000, 1000000], ['max_output', 'Maximum output per call', 256, 16384], ['max_calls', 'Model calls per task', 1, 30], ['debug_attempts', 'Automatic repair attempts', 0, 3]] as const).map(([key, label, min, max]) => <NumberInput key={key} label={label} value={cfg[key]} onChange={v => set(key, Number(v))} min={min} max={max} allowDecimal={false} thousandSeparator />)}
       </SimpleGrid>
       <Text size="sm">A task is one message and its model/tool rounds. Auto-debug starts a separate task; a full deployment may span several tasks. Token limits include the next call's conservative reservation. New-install defaults: 200,000 tokens and 24 model calls per task.</Text>
+      <Text size="sm">Context budget per call limits one request, including input, tools and output allowance. It uses a conservative UTF-8 byte-based token estimate, not the provider's exact token count. Keep it within your model's capacity. Tokens per task limits cumulative usage across calls; increasing it does not change the context budget. Saved limits apply before the next model call, including in existing conversations. Requests already sent are not cancelled.</Text>
+      <Text size="sm">Default monthly tokens applies to users who inherit the default. By user shows custom overrides and lets you restore inheritance. Changing a limit does not reset usage or outstanding reservations.</Text>
       <Switch label="Automatically investigate failed operations and prepare repair drafts" checked={cfg.auto_debug} onChange={e => set('auto_debug', e.currentTarget.checked)} />
       <Text size="sm">Live changes still use the platform confirmation dialog. A zero monthly limit blocks AI calls; manual deployment remains available.</Text>
     </Stack>

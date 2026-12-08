@@ -4,7 +4,9 @@ import urllib.request
 import urllib.error
 
 class RemoteError(ValueError):
-    pass
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -22,7 +24,7 @@ def request_json(url, body=None, headers=None, method=None, timeout=90):
         # Never echo remote response bodies: they may contain credentials or source code.
         if url.startswith('https://api.github.com/'):
             detail='Repository, branch or file is not visible to the selected GitHub account (private repositories may return 404).' if e.code==404 else 'Check GitHub account permissions, branch rules and rate limits.'
-            raise RemoteError(f'GitHub request failed (HTTP {e.code}). '+detail) from None
+            raise RemoteError(f'GitHub request failed (HTTP {e.code}). '+detail, status=e.code) from None
         raise RemoteError(f'Remote request failed (HTTP {e.code}). Check credentials, model, permissions and provider availability.') from None
     except (urllib.error.URLError,TimeoutError) as e:
         raise RemoteError('Remote connection failed or timed out; execution outcome may be unknown.') from None

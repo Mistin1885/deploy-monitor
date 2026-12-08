@@ -79,6 +79,30 @@ views report this month or all time. Requests count every model invocation; task
 group tool rounds. Costs are estimates from admin-entered rates captured with each
 request. Missing prices stay unpriced, rather than implying zero cost.
 
+**Context budget per call** is a separate configurable bound (32,000–1,000,000;
+default 200,000). It includes input, tool schemas, protocol overhead and output
+allowance using a conservative UTF-8 byte-based estimate, not exact tokenizer
+counts. Keep it within the selected model's actual context capacity. Increasing
+**Tokens per task** only changes the cumulative task allowance. Monthly, task and
+context boundaries are read from saved settings before each model call, including
+calls in active tasks and existing conversations paused at a context limit.
+Already submitted requests are not cancelled. Changing limits never resets usage
+or outstanding reservations. **Default monthly tokens** applies to users without
+a custom allowance. **By user** shows which value applies and offers **Use default
+monthly tokens** to remove an override; existing overrides are preserved on upgrade.
+Such pauses retain checkpoints and drafts. Model-facing repository evidence is
+bounded with counts and explicit omissions; full paths and symlink evidence remain
+stored for validation and reviews. Omitted symlinks are never assumed safe.
+
+Before an AI repository inspection, **Confirm repository branch** shows GitHub's
+default branch and up to 100 listed branches. An exact unlisted branch may be
+entered and is verified on confirmation. Chat text can suggest a branch but cannot
+confirm it. A tag must first have a branch created from it in the fork. Confirmation
+pins the inspected commit; an existing deployment's explicit commit pin is retained
+when keeping its configured branch. Source/account changes invalidate the card.
+Request another source or use Pull & retry to refresh a changed repository. Branch
+confirmation does not authorize repository writes, settings changes or deployment.
+
 New-install per-task defaults are 200,000 tokens and 24 model calls. Existing saved
 admin settings are preserved on upgrade. One message plus its tool rounds is a task;
 auto-debug is a separate task, and a full deployment can span several tasks. The

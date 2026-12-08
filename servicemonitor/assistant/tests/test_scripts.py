@@ -159,11 +159,19 @@ class ScriptTests(unittest.TestCase):
             session=dict(id='s',owner='u',messages=[],inspections={})
             store.put('session','s',session,'u')
             gh=Mock(); gh.repo='owner/repo'; gh.inspect.return_value=dict(commit='a'*40,paths=['report.py'])
+            gh.branches.return_value=dict(default_branch='master',branches=['master'],has_more=False)
+            gh.branch_head.return_value='a'*40
             with patch.object(app,'github',return_value=(gh,{'account':'','config':None})):
+                card=app.run_tool(core,session,'inspect_repository',{'repo':'owner/repo'})
+                gh.inspect.assert_not_called()
+                app.confirm_branch_selection(core,card['branch_selection'],{'branch':'master'})
                 first=app.run_tool(core,session,'inspect_repository',{'repo':'owner/repo'})
                 second=app.run_tool(core,session,'inspect_repository',{'repo':'owner/repo'})
                 self.assertEqual(first['inspection'],second['inspection'])
                 gh.inspect.return_value=dict(commit='b'*40,paths=['report.py'])
+                gh.branch_head.return_value='b'*40
+                card=app.run_tool(core,session,'inspect_repository',{'repo':'owner/repo','reselect':True})
+                app.confirm_branch_selection(core,card['branch_selection'],{'branch':'master'})
                 third=app.run_tool(core,session,'inspect_repository',{'repo':'owner/repo'})
                 self.assertNotEqual(first['inspection'],third['inspection'])
 

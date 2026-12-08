@@ -160,7 +160,27 @@ class Github:
         if token: self.headers['Authorization']='Bearer '+token
 
     def request(self,path,body=None,method=None):
-        return request_json('https://api.github.com/repos/'+self.repo+'/'+path,body,self.headers,method)
+        return request_json('https://api.github.com/repos/'+self.repo+('/'+path if path else ''),body,self.headers,method)
+
+    def branches(self):
+        metadata=self.request('')
+        default=metadata.get('default_branch')
+        if not isinstance(default,str) or not default:
+            raise ValueError('GitHub did not return a default branch. Check whether the repository has an initial commit.')
+        rows=self.request('branches?per_page=100')
+        names=[row['name'] for row in rows if isinstance(row,dict) and isinstance(row.get('name'),str)]
+        return dict(default_branch=default,branches=list(dict.fromkeys([default,*names])),has_more=len(rows)==100)
+
+    def branch_head(self,branch):
+        if not isinstance(branch,str) or not branch.strip() or len(branch)>250 or any(ord(c)<32 for c in branch):
+            raise ValueError('Enter a branch name of 1–250 characters.')
+        try:
+            return self.request('branches/'+quote(branch,safe=''))['commit']['sha']
+        except ValueError as e:
+            if getattr(e,'status',None) in (404,422):
+                raise ValueError(f'Branch "{branch}" is not available in {self.repo}. Select an existing branch from the card; '
+                    'a tag must first be used to create a branch in your fork. A private branch also requires repository access.') from None
+            raise
 
     def head(self,branch):
         return self.request('commits/'+quote(branch,safe=''))['sha']

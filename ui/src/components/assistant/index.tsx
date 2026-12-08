@@ -15,6 +15,7 @@ import PortSuggestions from './ports';
 import AssistantMessage from './message';
 import RecoveryCard from './recovery';
 import ScriptSelectionCard from './script-selection';
+import BranchSelectionCard from './branch-selection';
 import classes from './panel.module.scss';
 
 export default function AssistantPanel() {
@@ -85,6 +86,7 @@ export default function AssistantPanel() {
           waiting_features: 'Waiting for feature selection', waiting_action: 'Waiting for action review', waiting_draft: 'Waiting for file review',
           waiting_ports: 'Waiting for port selection', waiting_repository: 'Waiting for repository changes — push fixes, then Pull & retry',
           waiting_budget: 'Paused — check your AI allowance', waiting_limit: 'Paused at the step limit — send a message to continue',
+          waiting_context: 'Paused — check Context budget per call, then continue here', waiting_branch: 'Waiting for branch confirmation',
           review_updated: 'Review updated — check its result below; send a message to continue', completed: 'Context saved', cancelled: 'Stopped — context saved', interrupted: 'Interrupted — context saved; send a message to continue',
         } as Record<string, string>)[session.data.workflow.phase] || 'Context saved'}</Text>}
         {current && selected !== current && <Button size="xs" variant="default" onClick={() => { setSessionId(null); setStackId(current); setInput(''); }}>New chat for this deployment</Button>}
@@ -98,6 +100,7 @@ export default function AssistantPanel() {
         </Stack>}
         {session.data?.messages.map(m => <div key={m.id} className={m.kind === 'user' ? classes.userMessage : classes.message}>
           {['recovery', 'handoff'].includes(m.kind) && m.recovery ? <RecoveryCard recovery={m.recovery} busy={!!running || sending || disabled} session={sessionId!} message={m.id} refresh={refresh} /> :
+           m.kind === 'branch_selection' ? (() => { const r = session.data.branch_selections?.find(r => r.id === m.selection); return r && <BranchSelectionCard review={r} busy={!!running || sending} refresh={refresh} continueChat={send} />; })() :
            m.kind === 'script_selection' ? (() => { const r = session.data.script_selections?.find(r => r.id === m.selection); return r && <ScriptSelectionCard review={r} busy={!!running || sending} refresh={refresh} continueChat={send} />; })() :
            m.kind === 'ports' && m.report ? <PortSuggestions report={m.report} stack={m.stack || ''} session={sessionId!} refresh={refresh} /> :
            m.kind === 'assistant' ? <AssistantMessage text={m.text} /> :
