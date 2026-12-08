@@ -52,6 +52,7 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(build['context'],'../..')
         self.assertEqual(build['dockerfile'], scripts.ROOT+'/Dockerfile')
         self.assertNotIn('volumes',compose['services']['tool'])
+        self.assertEqual(compose['services']['tool']['environment']['SERVICE_HUB_NOTIFY_TOKEN'], '${SERVICE_HUB_NOTIFY_TOKEN:-}')
         modified=copy.deepcopy(result['files']); modified[1]['contents']+='\nprint("changed")'
         with self.assertRaises(ValueError): validate_files(modified)
         with self.assertRaises(ValueError): validate_files(result['files'][1:])

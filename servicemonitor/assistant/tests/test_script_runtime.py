@@ -61,6 +61,7 @@ class RuntimeTests(unittest.TestCase):
         environment=patch.dict(os.environ,TOOL_SOURCE=str(source),TOOL_WORK=str(work),TOOL_PYTHON=sys.executable,
                                GRADIO_TEMP_DIR=str(work/'gradio'),GRADIO_ANALYTICS_ENABLED='False')
         environment.start(); self.addCleanup(environment.stop)
+        sys.path.insert(0,str(source/script_apps.ROOT)); self.addCleanup(lambda: sys.path.remove(str(source/script_apps.ROOT)))
         spec=importlib.util.spec_from_file_location('runtime_'+language+'_'+mode,source/script_apps.ROOT/'app.py')
         module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
         return module,source,work
@@ -86,6 +87,26 @@ class RuntimeTests(unittest.TestCase):
                     self.assertEqual(response.text,'hello' if language=='bash' else 'HELLO')
                     client.cookies.clear()
                     self.assertEqual(client.get(url).status_code,404)
+
+    def test_job_notifications_bind_verified_owner_and_keep_task_result(self):
+        from fastapi.testclient import TestClient
+        module,_,work=self.load()
+        with TestClient(module.create_app()) as client:
+            client.get('/')
+            sid=self.session(client)
+            with patch.object(module.hub_notify,'notify',return_value=False) as send:
+                text,_=module.execute(['hello'],sid,hub_user='00000000-0000-0000-0000-000000000001')
+                self.assertIn('Completed successfully',text)
+                self.assertEqual(send.call_args.args[1],['00000000-0000-0000-0000-000000000001'])
+                self.assertEqual(send.call_args.kwargs['severity'],'success')
+                self.assertTrue(any(json.loads(p.read_text())['hub_user_id'] for p in work.glob('job-*/.owner.json')))
+            with patch.object(module.hub_notify,'notify') as send:
+                module.execute(['hello'],sid)
+                send.assert_not_called()
+            with patch.object(module.hub_notify,'notify',return_value=False) as send:
+                text,_=module.execute([None],sid,hub_user='00000000-0000-0000-0000-000000000001')
+                self.assertNotIn('Completed successfully',text)
+                self.assertEqual(send.call_args.kwargs['severity'],'error')
 
     def test_upload_ownership(self):
         from fastapi.testclient import TestClient
@@ -160,7 +181,7 @@ class RuntimeTests(unittest.TestCase):
         import threading
         module,_,_=self.load(multi=True)
         active=0; maximum=0; lock=threading.Lock()
-        def job(values,sid,tool):
+        def job(values,sid,tool,hub_user=None):
             nonlocal active,maximum
             with lock: active+=1; maximum=max(maximum,active)
             time.sleep(.03)

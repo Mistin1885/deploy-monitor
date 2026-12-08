@@ -400,6 +400,11 @@ pub struct StackConfig {
   #[serde(default)]
   #[builder(default)]
   pub portal_enabled: bool,
+  /// Service Hub gateway only: request body limit for all deployment routes. Default 1g.
+  /// Saving updates gateway configuration through catalog sync; no application redeploy.
+  #[serde(default = "default_portal_max_body_size")]
+  #[builder(default = "default_portal_max_body_size()")]
+  pub portal_max_body_size: String,
   /// Service Hub only: persistent routes, retained while the deployment is down.
   #[serde(default)]
   #[builder(default)]
@@ -815,6 +820,8 @@ fn default_branch() -> String {
 
 fn default_run_build() -> bool { true }
 
+fn default_portal_max_body_size() -> String { "1g".into() }
+
 fn default_webhook_enabled() -> bool {
   false
 }
@@ -832,6 +839,7 @@ impl Default for StackConfig {
     Self {
       portal_subdomains: Default::default(),
       portal_enabled: false,
+      portal_max_body_size: default_portal_max_body_size(),
       portal_endpoints: Default::default(),
       gateway_only: false,
       hub_notify_services: Default::default(),

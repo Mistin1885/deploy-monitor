@@ -49,6 +49,7 @@ converted to an empty successful catalog.
 Portal-only fields are annotated in Rust types and local OpenAPI `/docs`:
 
 - `portal_enabled`: Hub visibility/routing intent, never container lifecycle.
+- `portal_max_body_size`: Hub gateway only, default `1g`, integer k/m/g from 1k through 100g. Saving updates all deployment routes after catalog sync and validated Nginx reload; no service redeploy. This cannot override Cloudflare or the application’s own limits. Unlimited/zero is rejected.
 - `portal_endpoints`: persistent endpoint IDs, service/target port, protocol,
   subdomain, `private`/`public`, primary. Blank subdomain is an unpublished draft.
 - `public_url`: `https://<subdomain>.<PORTAL_BASE_DOMAIN>`, not external verification.
@@ -59,6 +60,9 @@ Portal-only fields are annotated in Rust types and local OpenAPI `/docs`:
   Hub support an explicit local-admin preview without inventing a public domain.
 - `gateway_only`: compatibility metadata. Mandatory policy is applied at Deploy/restore even for legacy false records; false writes are rejected. Not proof about old containers.
 - `hub_notify_services`: opt-in services attached to internal notification network.
+  Compose must also reference `SERVICE_HUB_NOTIFY_TOKEN` in the selected service's
+  environment; Deployment Environment alone only supplies Compose interpolation.
+  Generated script v4 Compose files include this optional reference automatically.
 
 New deployments default portal visibility on. Gateway-only networking is mandatory.
 Legacy records deserialize the compatibility flag off until updated; this cannot
@@ -204,3 +208,20 @@ journal are stored in the run directory. Migration verifies image IDs, all data
 mounts, loopback bindings and HTTP; a failure stops processing without automatic
 rollback. A completed plan cannot be replayed accidentally because its preconditions
 no longer match. Refresh and review a new plan for another migration.
+
+## Generated script task notifications
+
+Generator v4 includes the optional Hub client. After a task request, it resolves
+`Cf-Access-Jwt-Assertion` through the private receiver's `/api/v1/identity` using
+its scoped service token. Hub verifies the signature and recipient scope. The
+wrapper never trusts browser-supplied user IDs. Only the verified UUID and tool
+ID are written to the private job owner record; no Access token is persisted.
+After success/failure it sends a `task` notification with a stable per-job event ID.
+No raw task output or secrets are included. Missing identity/token or an offline
+Hub leaves the original execution result intact. Local/public callers without a
+verified Access identity run normally but do not get automatic personal notices.
+
+Existing generated wrappers remain pinned until their managed files are refreshed
+and redeployed. Preserve the user's setup, source revision and data volumes when
+regenerating. Ordinary applications can use the same standalone client contract.
+Only the reviewed five Deployments may be changed in the current migration scope.

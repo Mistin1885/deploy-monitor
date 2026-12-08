@@ -52,6 +52,7 @@ export default function PortalSettings({config,contents,disabled,set}: {config:T
     <MultiSelect label="Services allowed to send Hub notifications" description="Adds a private Docker network and SERVICE_HUB_NOTIFY_URL on the next Deploy. Hub may be offline or not installed. Configure a separate service token in Environment when Hub is available." data={known} value={config.hub_notify_services ?? []} onChange={hub_notify_services=>set({hub_notify_services})} disabled={disabled} searchable clearable />
     <Code style={{whiteSpace:"normal",overflowWrap:"anywhere"}}>{settings?.notification_url || 'http://service-hub-notify:8080/api/v1/notifications'}</Code>
     <Switch label="Show this deployment in Service Hub" checked={config.portal_enabled ?? false} disabled={disabled} onChange={e=>set({portal_enabled:e.currentTarget.checked})}/>
+    <TextInput label="Gateway upload limit" description="Maximum request body across this deployment’s websites. Default 1g; use k, m or g (1k–100g). Save applies after gateway sync without redeploy. Cloudflare and application limits still apply." placeholder="1g" value={config.portal_max_body_size ?? '1g'} disabled={disabled} onChange={e=>set({portal_max_body_size:e.currentTarget.value})}/>
     <Text size="sm">Base domain: {settings?.base_domain || 'Not configured — set PORTAL_BASE_DOMAIN in .env'}. Portal settings never control deployment readiness.</Text>
     {endpoints.map((ep,index)=>{
       const key=`${ep.service}:${ep.target_port}`;

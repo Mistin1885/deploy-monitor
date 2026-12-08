@@ -19,7 +19,19 @@ pub fn public_url(domain: Option<&str>, label: &str) -> Option<String> {
     (dns_label(label) && label.len() + 1 + domain.len() <= 253).then(|| format!("https://{label}.{domain}"))
 }
 
+pub fn body_limit(value: &str) -> bool {
+    if !value.is_ascii() || value.len() < 2 || value.len() > 7 { return false; }
+    let (number, unit) = value.split_at(value.len()-1);
+    let multiplier: u64 = match unit { "k" => 1024, "m" => 1024*1024, "g" => 1024*1024*1024, _ => return false };
+    !number.starts_with('0') && number.bytes().all(|c| c.is_ascii_digit())
+        && number.parse::<u64>().ok().and_then(|n| n.checked_mul(multiplier)).is_some_and(|n| n >= 1024 && n <= 100*1024*1024*1024)
+}
+
 pub async fn validate_config(id: Option<&str>, config: &mut PartialStackConfig, user: &User) -> anyhow::Result<()> {
+    if let Some(limit) = &mut config.portal_max_body_size {
+        *limit = limit.trim().to_ascii_lowercase();
+        if !body_limit(limit) { bail!("Gateway upload limit must be 1k–100g using k, m or g (default 1g); unlimited is not supported."); }
+    }
     let previous = match id { Some(id) => Some(crate::resource::get::<Stack>(id).await?), None => None };
     if config.gateway_only == Some(false) {
         bail!("Gateway-only networking is enforced for every deployment and cannot be disabled.");
@@ -72,6 +84,12 @@ pub async fn inventory() -> anyhow::Result<Vec<Stack>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test] fn upload_limits_are_bounded_and_cannot_inject_config() {
+        for value in ["1k", "512m", "1g", "100g", "1024m"] { assert!(body_limit(value)); }
+        for value in ["", "0", "0g", "01g", "101g", "1.5g", "1g;return 200", "1\ng", "1G"] { assert!(!body_limit(value)); }
+        let old: komodo_client::entities::stack::StackConfig = serde_json::from_value(serde_json::json!({})).unwrap();
+        assert_eq!(old.portal_max_body_size, "1g");
+    }
     #[test] fn labels_and_urls_cannot_inject_routes() {
         for label in ["", "a.b", "-a", "a-", "A", "a/b", "x;return 200", "*"] { assert!(!dns_label(label)); }
         assert!(dns_label("report-2"));

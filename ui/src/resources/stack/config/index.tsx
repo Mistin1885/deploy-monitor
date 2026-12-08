@@ -1,3 +1,4 @@
+import { Config } from "@/components/config/stable-config";
 import { PortalLiveLinks } from "./portal";
 import { access, useAccess } from "@/components/permissions/access-api";
 import { useQuery } from "@tanstack/react-query";
@@ -11,7 +12,6 @@ import {
 } from "@/lib/hooks";
 import { ICONS } from "@/lib/icons";
 import {
-  Config,
   ConfigGroupArgs,
   ConfigProps,
   ConfigItem,

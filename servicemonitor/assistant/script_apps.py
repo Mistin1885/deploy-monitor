@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 ROOT = '.deploy-monitor/script'
 SETUP = ROOT + '/setup.json'
 COMPOSE = ROOT + '/compose.yaml'
-VERSION = 3
+VERSION = 4
 GRADIO_VERSION = '6.33.0'
 TEMPLATES = Path(__file__).with_name('script_templates')
 AUTHOR_HELP = ('Please provide one working command or function name, a sample input, the expected result, '
@@ -305,7 +305,7 @@ def generate(config, source_commit=''):
     setup = json.dumps(c, ensure_ascii=False, indent=2, sort_keys=True)
     digest = hashlib.sha256(setup.encode()).hexdigest()
     files = [{'path': SETUP, 'contents': setup}]
-    for name in ('app.py', 'worker.py', 'style.css'):
+    for name in ('app.py', 'worker.py', 'style.css', 'hub_notify.py'):
         files.append({'path': ROOT + '/' + name, 'contents': (TEMPLATES / name).read_text()})
     packages = sorted(set(['bash', 'ca-certificates'] + c['system_packages']))
     dockerfile = f'''FROM python:3.12-slim
@@ -337,7 +337,12 @@ CMD ["/opt/web/bin/python", "/app/{ROOT}/app.py"]
                    'deploy-monitor.script.setup': json.dumps(c, ensure_ascii=False, sort_keys=True)},
     }}}
     # JSON is valid YAML and avoids injection/interpolation in generated fields.
-    files.append({'path': COMPOSE, 'contents': json.dumps(compose, ensure_ascii=False, indent=2).replace('$', '$$')})
+    contents = json.dumps(compose, ensure_ascii=False, indent=2).replace('$', '$$')
+    compose = json.loads(contents)
+    # This one trusted placeholder is intentionally interpolated by Compose;
+    # all user-generated strings above stay literal. An absent token is optional.
+    compose['services']['tool']['environment'] = {'SERVICE_HUB_NOTIFY_TOKEN': '${SERVICE_HUB_NOTIFY_TOKEN:-}'}
+    files.append({'path': COMPOSE, 'contents': json.dumps(compose, ensure_ascii=False, indent=2)})
     return dict(config=c, files=files, compose_path=COMPOSE, fingerprint=digest)
 
 

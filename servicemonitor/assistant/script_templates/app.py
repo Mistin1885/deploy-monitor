@@ -17,6 +17,7 @@ import gradio as gr
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 import uvicorn
+import hub_notify
 
 HERE = Path(__file__).resolve().parent
 CONFIG = json.loads((HERE / 'setup.json').read_text())
@@ -66,20 +67,23 @@ def stop(process):
     process.wait()
 
 
-def execute(values, sid, tool_id=None):
+def execute(values, sid, tool_id=None, hub_user=None):
     tool_id = tool_id or CONFIG['default_tool']
     tool = TOOLS.get(tool_id)
     if tool is None: return 'This tool is not available.', ''
     if len(values) != len(tool['inputs']): return 'The inputs do not match this tool.', ''
     with SLOTS:
-        return execute_job(values, sid, tool)
+        return execute_job(values, sid, tool, hub_user)
 
 
-def execute_job(values, sid, tool):
+def execute_job(values, sid, tool, hub_user=None):
     job = WORK / ('job-' + secrets.token_hex(16))
     job.mkdir(mode=0o700)
     with LOCK: ACTIVE.add(job.name)
     process = None
+    succeeded = False
+    # Persist the verified owner with the job, never the Access token itself.
+    (job / '.owner.json').write_text(json.dumps({'hub_user_id':hub_user,'tool_id':tool['id']}))
     try:
         mapped, args = {}, list(tool['args'])
         for field, value in zip(tool['inputs'], values):
@@ -163,12 +167,20 @@ def execute_job(values, sid, tool):
             token = secrets.token_urlsafe(32)
             with LOCK: DOWNLOADS[token] = dict(sid=sid, path=file, expires=time.time() + TTL)
             links.append(f'<a class="tool-download" href="/downloads/{token}" download>{html.escape(output["label"])}</a>')
+        succeeded = True
         return tool['title'] + ' — Completed successfully.\n\n' + output_text, ''.join(links)
     except (ValueError, OSError, TypeError) as error:
         return str(error), ''
     finally:
         if process is not None: stop(process)
         with LOCK: ACTIVE.discard(job.name)
+        if hub_user:
+            # No raw task output or credentials are included. Delivery failure must
+            # never change the execution result or readiness of this application.
+            hub_notify.notify(job.name+':finished',[hub_user],
+                tool['title']+(' completed' if succeeded else ' failed'),
+                body='Return to the tool to review the result.',category='task',
+                severity='success' if succeeded else 'error',tags=['completed' if succeeded else 'failed',tool['id'][:40]])
 
 
 def run_tool(tool_id, request, values):
@@ -176,7 +188,9 @@ def run_tool(tool_id, request, values):
     with LOCK:
         if sid not in SESSIONS: raise gr.Error('Refresh this page before running the tool.')
         SESSIONS[sid]['at'] = time.time()
-    return execute(values, sid, tool_id)
+    access_token = request.request.headers.get('cf-access-jwt-assertion','') if request.request else ''
+    hub_user = hub_notify.resolve_user(access_token)
+    return execute(values, sid, tool_id, hub_user)
 
 
 def callback(tool_id):

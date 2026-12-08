@@ -2511,6 +2511,8 @@ export interface StackConfig {
   portal_subdomains?: string[];
   /** Service Hub directory visibility only. */
   portal_enabled?: boolean;
+  /** Service Hub gateway request body limit (default 1g); applies after catalog sync without redeploy. */
+  portal_max_body_size?: string;
   /** Service Hub routes retained when stopped. */
   portal_endpoints?: PortalEndpoint[];
   /** Apply loopback-only published ports on next Deploy. */
