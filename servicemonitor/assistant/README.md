@@ -1,5 +1,43 @@
 # Deploy Monitor AI Assistant v1
 
+## Reproducible development tests
+
+Run `bash servicemonitor/assistant/test.sh` from the repository. It uses ignored
+`.dev/assistant-venv`, installs the same exact direct requirements as the image
+(preferring `uv`, otherwise Python venv/pip), and validates the real workflow
+imports including LangSmith and SQLite checkpointing before running tests.
+It reuses an intact environment and repairs missing packages; do not run these
+tests with bare system Python or an unrelated temporary venv. Python 3.12+ and
+package-index access are needed for the first setup. The host CI runner runs this
+entry point before building images, so it also prepares the local environment for
+later agent use. Missing imports fail setup instead of silently skipping tests.
+The separate Docker Gradio stage still owns the 8 isolated runtime tests.
+
+## Mandatory on-premises dependency check
+
+The assistant inspects dependency manifests, application sources, environment
+examples and Compose at a pinned Git commit. Hosted database/storage/auth/cache/
+queues/realtime/search/vector and required inference dependencies prevent a
+deployment proposal. SDK references are review signals, not proof of cloud use;
+README-only references and lockfiles are not sufficient evidence of a runtime
+dependency. Configured public/unknown infrastructure endpoints also block.
+
+Large repositories are checked in bounded batches with
+`check_local_dependencies`. Progress is retained in the inspection; unscanned,
+unreadable or truncated source cannot pass. A pass means no known cloud dependency
+was found in the scanned scope, not network isolation or runtime acceptance.
+Core workflow code still needs an offline runtime test. Build-time package downloads,
+ingress tunnels and this platform's configured model provider are separate concerns.
+
+Blocked results provide a generalized development-AI prompt, including source
+locations, local replacements, auth/RLS/storage compatibility, data-preserving
+migration, backup/restore and offline acceptance tests. Never automatically migrate
+production data, reset credentials or substitute PostgreSQL for every data model.
+After code changes, Pull & retry checks the new commit. Chat approval cannot clear
+the gate. Create/prepare/start/deploy are checked in the backend; confirmed create
+and start/deploy actions check again before mutation. Existing manual controls and
+running services are not changed by this assistant policy.
+
 ## Script Web Apps (manual and AI)
 
 Deployments → New Deployment → **Script Web App** provides Source → Tool setup →

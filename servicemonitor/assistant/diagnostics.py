@@ -18,8 +18,17 @@ def failed_logs(update):
     return '\n\n'.join((str(x.get('stage',''))+'\n'+str(x.get('stderr') or x.get('stdout') or '')[-3500:]) for x in (failed or logs[-2:]))[-7000:]
 
 def service_evidence(services):
-    return [dict(service=s.get('service'),state=s.get('state'),container=s.get('container',{}).get('name') if s.get('container') else None,
-                 container_id=s.get('container',{}).get('id') if s.get('container') else None) for s in services]
+    return [dict(service=s.get('service'),state=(s.get('container') or {}).get('state',s.get('state')),
+                 status=(s.get('container') or {}).get('status'),
+                 container=(s.get('container') or {}).get('name'),
+                 container_id=(s.get('container') or {}).get('id')) for s in services]
+
+def verification_report(services):
+    return dict(services=service_evidence(services),
+                application_initialization='unverified', http_login='unverified', file_operations='unverified',
+                next_steps=['Read the deployment README for one-time initialization and the required container user.',
+                            'Open the service link and verify login; enter credentials only in the application.',
+                            'For file services, verify upload and download with a non-sensitive test file.'])
 
 def needs_deploy(services):
     return not services or any(not s.get('container') for s in services)

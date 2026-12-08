@@ -92,6 +92,14 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(status["phase"], "build")
         self.assertFalse(any("up" in c for c in commands))
 
+    def test_assistant_dependency_failure_stops_before_image_build_or_start(self):
+        check = ["bash", str(ci.D / "assistant" / "test.sh")]
+        result, commands, status = self.execute(fail=lambda c: c == check)
+        self.assertEqual(result, 1)
+        self.assertEqual(status['phase'], 'checks')
+        self.assertNotIn(ci.COMPOSE + ['build'], commands)
+        self.assertNotIn(ci.COMPOSE + ['up', '-d', '--no-build'], commands)
+
     def test_checkout_change_blocks_deployment(self):
         result, commands, _ = self.execute(changed=True)
         self.assertEqual(result, 1)

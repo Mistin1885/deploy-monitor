@@ -109,6 +109,13 @@
 
 ## Lean LAN builds
 
+- Run assistant tests with `bash servicemonitor/assistant/test.sh`, not the system
+  Python or an arbitrary `/tmp` venv. The script installs the image's pinned
+  requirements into ignored `.dev/assistant-venv`, checks real LangGraph/LangSmith
+  workflow imports, and reuses the environment. The host CI runner runs this
+  same entry point before image builds. A missing dependency is a setup failure,
+  never a skipped workflow test or a successful validation.
+
 - Keep build optimizations in Dockerfile, Compose and dependency manifests, not
   only in the local runner. Read `servicemonitor/BUILDING.md` for portable Docker
   commands. Other CI tools must retain cache capacity checks and serialized,

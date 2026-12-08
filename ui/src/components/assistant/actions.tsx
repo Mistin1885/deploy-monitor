@@ -46,6 +46,11 @@ export default function ActionCard({ action, refresh, busy }: { action: Action; 
     {p.operation === 'redeploy' && <Text size="sm">May interrupt service while containers are updated. Further repair changes require a new confirmation.</Text>}
     {action.error && <Alert color="red">{action.error}</Alert>}
     {action.result?.message && action.status !== 'failed' && <Text size="sm">{action.result.message}</Text>}
+    {action.result?.verification && <Stack gap={4}>
+      <Text size="sm" fw={600}>Application verification · not yet verified</Text>
+      {action.result.verification.services.map((service: any) => <Text key={service.service} size="sm">{service.service}: {service.state || 'unknown'} · {service.status || 'No health status reported'}</Text>)}
+      {action.result.verification.next_steps.map((step: string) => <Text key={step} size="sm">{step}</Text>)}
+    </Stack>}
     {action.status === 'running' && action.result?.last_checked && <Text size="sm">Last checked: {new Date(action.result.last_checked * 1000).toLocaleTimeString()}. {action.result.stages?.filter(Boolean).join(' → ') || 'Waiting for Docker stage logs; build output may appear when the stage finishes.'}</Text>}
     {action.result?.update_id && <Anchor href={`/updates/${action.result.update_id}`}>View execution log</Anchor>}
     {action.result?.stack && <Anchor href={`/deployments/${action.result.stack}`}>Open deployment</Anchor>}

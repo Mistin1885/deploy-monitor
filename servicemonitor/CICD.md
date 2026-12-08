@@ -99,6 +99,8 @@ are changed by these scripts.
 3. Require 40 GiB available on the checkout and Docker data filesystem before
    building. Check shell/Python syntax, Git whitespace and pipeline tests. Prepare
    existing credentials, select an available internal port, validate Compose.
+   Run `assistant/test.sh` to prepare/reuse `.dev/assistant-venv` and execute the
+   real LangGraph workflow tests. Dependency setup failure stops before build/start.
 4. Build all platform images. The Dockerfile runs Git write/commit tests,
    release-history/port tests, TypeScript client/UI builds and port-parser tests.
    During build/start, check free space every two seconds. Cancel the command if

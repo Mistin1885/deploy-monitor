@@ -168,7 +168,7 @@ class HostReviewTests(unittest.TestCase):
         gh=Mock(); gh.file.return_value='source evidence'
         with patch.object(self.app,'inspection',return_value=inspection),patch.object(self.app,'github',return_value=(gh,{})):
             result=self.app.run_tool(self.core,dict(id='s'),'read_repository_file',dict(inspection='i',path=path))
-            self.assertEqual(result,dict(path=path,contents='source evidence'))
+            self.assertEqual(result,dict(path=path,commit='old',contents='source evidence'))
             gh.file.assert_called_once_with(path,'old')
             gh.file.reset_mock()
             for rejected in ['../outside','docs/uninspected.md','.git/config']:

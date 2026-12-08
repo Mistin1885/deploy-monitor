@@ -299,6 +299,7 @@ impl Resolve<crate::api::Args> for ComposePull {
       .interpolate_stack(&mut stack)?
       .push_logs(&mut res.logs);
     replacers.extend(interpolator.secret_replacers);
+    replacers.extend(crate::stack::redact::environment_replacers(&stack.config.env_vars()?));
 
     let (run_directory, env_file_path) = match write_stack(
       &stack,
@@ -482,6 +483,7 @@ impl Resolve<crate::api::Args> for ComposeUp {
       .interpolate_stack(&mut stack)?
       .push_logs(&mut res.logs);
     replacers.extend(interpolator.secret_replacers);
+    replacers.extend(crate::stack::redact::environment_replacers(&stack.config.env_vars()?));
 
     let (run_directory, env_file_path) = match write_stack(
       &stack,
@@ -616,6 +618,7 @@ impl Resolve<crate::api::Args> for ComposeUp {
       };
 
       if !config_log.success {
+        config_log.stdout = "Rendered Compose configuration omitted after validation failure.".into();
         config_log.sanitize(&replacers);
         res.logs.push(config_log);
         return Ok(res);
@@ -639,15 +642,15 @@ impl Resolve<crate::api::Args> for ComposeUp {
       }
       resolved_config.clone_from(&config_log.stdout);
 
-      // attach sanitized merged config in any case.
-      res.merged_config =
-        svi::replace_in_string(&config_log.stdout, &replacers).into();
+      // Preserve raw runtime config above; persist only redacted evidence.
+      res.merged_config = Some(crate::stack::redact::compose_evidence(&config_log.stdout, &replacers));
 
       if let Err(e) = parse_compose_services(
         &config_log.stdout,
         &project_name,
         &mut res.services,
       ) {
+        config_log.stdout = crate::stack::redact::compose_evidence(&config_log.stdout, &replacers);
         config_log.sanitize(&replacers);
         res.logs.push(config_log);
         res.logs.push(Log::error(
@@ -661,6 +664,7 @@ impl Resolve<crate::api::Args> for ComposeUp {
         return Ok(res);
       }
 
+      config_log.stdout = crate::stack::redact::compose_evidence(&config_log.stdout, &replacers);
       config_log.sanitize(&replacers);
       res.logs.push(config_log);
     }
@@ -933,6 +937,7 @@ impl Resolve<crate::api::Args> for ComposeRun {
       .interpolate_stack(&mut stack)?
       .push_logs(&mut Vec::new());
     replacers.extend(interpolator.secret_replacers);
+    replacers.extend(crate::stack::redact::environment_replacers(&stack.config.env_vars()?));
 
     let mut res = ComposeRunResponse::default();
     let (run_directory, env_file_path) = match write_stack(

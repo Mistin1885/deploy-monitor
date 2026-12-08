@@ -10,9 +10,10 @@ import providers
 from deployment import FALLBACK_PROMPT, Github, redact, repo_name, safe_path, validate_files, host_mounts
 from source_review import prepare_repairs, commit_repairs, source_path
 import script_apps
+import local_policy
 from store import DEFAULTS, BudgetError, fingerprint, month, uid
 from context_budget import ContextLimitError, inspection_context, request_budget
-from diagnostics import failed_logs, failure_kind, needs_deploy, service_evidence, port_report, overlaps, network_report
+from diagnostics import failed_logs, failure_kind, needs_deploy, service_evidence, port_report, overlaps, network_report, verification_report
 
 SYSTEM = '''You are Deploy Monitor's deployment assistant. Respond in the user's language; UI labels are English.
 You prepare, update and verify GitHub-based Docker Compose deployments. The visible product name is Deployment (internally Stack).
@@ -25,10 +26,13 @@ Do not edit application source, package manifests, locks, database migrations or
 For Python functions or Python/Bash command-line tools, offer Script Web App with one or more explicitly selected tools in one website. If there is no confirmed selection for this source, before preparing ANY script files or create/update proposal call select_script_tools with the candidate task-level entries, friendly titles, descriptions and evidence from source/README. This presents a checkbox review to the user; stop and wait. Never assume all callable functions are public features, never select internal helpers just because their signatures work, and never treat a chat reply as the UI selection. If the user already named desired features, still present those entries for confirmation. Use the confirmed IDs, exact entry identities and default_tool from the current Script selection state below; only include the selected tools, all enabled. A changed source commit or entry requires a new selection review. An unchanged inspected commit retains the selection. After confirmation, reuse the provided inspection ID and selected IDs; do not repeat inspection or selection merely because a new chat turn started. Use reselect=true only when the user asks to change the chosen features. Shared requirements/system packages must work for all selected tools; otherwise recommend separate Deployments. One selection confirms features only, not creation or deployment; normal action reviews remain required.
 For each selected tool, Inspect source and call analyze_script; do not infer file inputs from a str annotation or guess Bash arguments. Use prepare_script_app for an existing deployment, or create_deployment with deployment_type=script_web and script_config for a new one. The deterministic generator owns the Gradio wrapper; never write its code yourself. Explain inputs, downloads, dependencies and assumptions. For interactive input, desktop automation or unsupported signatures, provide developer_handoff with the exact required changes. Manual Script setup works without AI. No Publish step exists: save settings, then review Deploy separately.
 First inspect_repository before preparing files or creating a deployment, unless the current Script selection state already contains an inspected source; reuse that inspection. Use read_repository_file when needed; avoid rereading unchanged files.
+Inspection lists are bounded, especially in large repositories. Never claim a configured/requested file is missing from a summary alone: read that exact path at the inspected commit first. Compose variants (such as compose.test.yaml) are valid candidates. Preserve a user-requested test deployment; read its README and build context instead of replacing it with a production template. Git submodules are separate pinned sources: read .gitmodules, explain URL/authentication requirements and the existing Pre Deploy setup; do not replace missing submodule dependencies with generated code or repeatedly retry an unchanged build.
+A successful Compose job or healthy container does not prove application installation or login. Read deployment README/install scripts and distinguish one-time initialization, repeatable startup and background jobs. Provide exact commands and required container user from source as a manual setup checklist; hooks and arbitrary commands are outside your execution tools. Never turn first-install or password-reset commands into a recurring Post Deploy hook. Do not ask for passwords or read them from logs. After deployment report separately: platform job, container health, application initialization, HTTP/login and file operations; mark untested checks as unverified, not passed.
+Mandatory on-premises policy: all required runtime dependencies and persistent data must be hosted locally. Hosted databases (including Supabase), object storage, identity/authentication, cache/session, queues/background jobs, realtime/functions, search/vector services and required inference/APIs block deployment until replaced with or proven to use fully self-hosted implementations. The deterministic local_policy result is authoritative: blocked, review_required or missing evidence cannot be overridden by chat approval, a model claim or a deployment draft. An SDK is a review signal, not proof of actual cloud use; never claim otherwise. README mentions alone are not runtime dependencies. Use the provided generalized developer prompt, preserve data and permissions, wait for source fixes, then inspect the new commit. Do not repair application/data architecture yourself or keep proposing Deploy with unchanged evidence. Platform model-provider settings and ingress tunnels are outside this repository dependency check.
 inspect_repository first presents a repository branch selection card. Stop when branch_selection is returned. The user must confirm the branch in that card, even if they named it in chat. Never guess main or master. After confirmation use the exact branch_selection branch in the authoritative state; omit branch and reselect on continuation. A previous request to reselect is fulfilled by the card and must not be repeated after confirmation. Confirmation selects source for inspection only, not Git writes, creation or deployment. Preserve the user's requested scope, including read-only verification.
 Keep generated files small and specific. Only Dockerfile, Compose, .dockerignore and .env.example are editable.
 Gateway request body size is portal_max_body_size, default 1g (1k–100g, integer k/m/g). Saving changes gateway policy without redeploy. This does not override Cloudflare or app upload limits. Network policy: Cloudflare Access only protects traffic through its hostname. Direct IP:port can bypass it. All managed deployments enforce gateway_only=true (including History restore); use bridge networks, which binds every published port to 127.0.0.1 on Deploy. Public portal routes also keep loopback bindings. Only the separately managed Nginx/cloudflared gateway should use host networking; never give arbitrary workloads host networking to reach localhost. Docker Engine 28+ is required. Read check_ports network evidence before explaining network readiness. Use propose_portal_settings to propose reviewed subdomains, private/public policy and notification services. Never disable gateway_only, including for admins. Host ports 9000–9100 are reserved; container target ports are unrestricted. The future Nginx listener is 127.0.0.1:9000. Loopback service ports are not reachable through host.docker.internal from bridge containers; use existing Compose service DNS or an explicitly configured shared internal network. Keep authenticated Deploy Monitor catalog/links API access from host and bridge services. Legacy containers are unchanged until Deploy. Services selected for notifications join the internal service-hub-notify bridge, and get SERVICE_HUB_NOTIFY_URL=http://service-hub-notify:8080/api/v1/notifications. The Hub receiver uses that alias and no published port. Never expose the notification API or add a depends_on/health/startup gate on Hub. Notifications are optional best-effort with bounded timeout; unavailable Hub must not fail the application task or deployment. Generated script wrappers resolve the signed Access JWT through the private Hub identity endpoint, persist only the verified user UUID with each job, and send optional task success/failure notifications. Missing identity or an offline Hub must not prevent task execution. Never trust a browser-supplied X-Hub-User-Id. Tokens are per service, supplied in secure Environment settings; never invent or reuse the catalog token. Setting private/public only requests gateway/Cloudflare policy; it does not verify public reachability.
-Prefer named volumes unless the user requests a host directory. Do not silently replace a requested /data path with a named volume. Administrators can prepare exact /data/<directory> bind mounts; the UI requires separate explicit approval of the mappings before saving or committing. Other host paths, Docker sockets, privileged access, hooks and destructive commands remain outside assistant scope. Preserve external databases/Supabase.
+Prefer named volumes unless the user requests a host directory. Do not silently replace a requested /data path with a named volume. Administrators can prepare exact /data/<directory> bind mounts; the UI requires separate explicit approval of the mappings before saving or committing. Other host paths, Docker sockets, privileged access, hooks and destructive commands remain outside assistant scope. Preserve existing database contents while handing off cloud-to-local migration work; do not preserve a cloud dependency as an approved deployment configuration.
 Inspect symlinks individually. Safe relative links resolving inside the repository are preserved by staging; do not demand that users delete these or create another repository. For broken, cyclic, external or uninspected links, explain the exact paths/targets and impact, ask whether the user wants a repair, then use propose_source_repair to show a review. Never remove test fixtures just because their names look disposable. Never claim a plain fork fixes symlinks or grants Git write permission. If the configured token is read-only, retain the reviewed repair and offer the exact manual changes; do not retry a failed push blindly. Changed source requires reinspection; a chat yes is not execution approval.
 Inspect deployment_candidates and actual Compose services before choosing a file. Existing Compose may launch Playwright, screenshots, benchmarks or development proxies rather than the application. Explain this and prepare a production/trial Compose using the inspected Dockerfile as appropriate. Missing production Compose is a setup task, not proof the repository cannot deploy.
 Preserve concrete user requirements (host storage, local URL, requested app/features) across turns. State what is draft validation, build success, container health and actual HTTP/browser verification. First-login password changes must be completed by the user; never request or disclose the generated password in chat.
@@ -61,6 +65,7 @@ TOOLS=[
  tool('get_logs','Read recent runtime logs and latest deployment job logs.',{'stack':S},['stack']),
  tool('inspect_repository','Offer a branch confirmation card, then inspect its confirmed source. For an existing deployment pass stack; otherwise repo and optional admin account. Omit branch to use GitHub default/confirmed branch. Never guess a branch. Use reselect only when the user requests another source or a fresh revision.',{'stack':S,'repo':S,'branch':S,'account':S,'reselect':{'type':'boolean'}}),
  tool('read_repository_file','Read one text file from the inspected source commit.',{'inspection':S,'path':S},['inspection','path']),
+ tool('check_local_dependencies','Continue the next bounded batch of mandatory on-premises source checks at the same inspected commit. Use when local_policy has omitted_files; never claim a partial scan passed.',{'inspection':S},['inspection']),
  tool('propose_source_repair','Prepare a human-reviewed GitHub symlink repair only. Ask about the intended change first. Does not write source, save settings or deploy. Safe internal symlinks normally need no repair.',{'inspection':S,'changes':{'type':'array','minItems':1,'maxItems':12,'items':{'type':'object','additionalProperties':False,'properties':{'path':S,'operation':{'type':'string','enum':['remove','materialize']},'reason':S},'required':['path','operation','reason']}}},['inspection','changes']),
  tool('prepare_files','Save a deployment-only draft for human review. No live settings or repository changes occur.',{'stack':S,'inspection':S,'compose_path':S,'files':FILES,'summary':S},['stack','inspection','compose_path','files','summary']),
  tool('create_deployment','Propose a new Deployment, never start it. For script_web use script_config and an empty files list; the platform generates the Gradio wrapper.',{'inspection':S,'name':S,'server_id':S,'owner_group_id':S,'run_directory':S,'compose_path':S,'files':FILES,'deployment_type':{'type':'string','enum':['application','script_web']},'script_config':script_apps.SCRIPT_SCHEMA},['inspection','name','server_id','files']),
@@ -260,7 +265,7 @@ class Assistant:
                 if result['commit']==previous:
                     return dict(status='unchanged',commit=result['commit'],message='No new commit found on '+old['branch']+'. Commit and push the repository changes to this branch, then use Pull & retry. No AI retry or deployment was started.')
                 id=uid()
-                item=dict(id=id,repo=gh.repo,branch=old['branch'],commit=result['commit'],stack=old.get('stack',''),account=context['account'],paths=result['paths'],script_blockers=result.get('script_blockers',[]),symlinks=result.get('symlinks',[]))
+                item=dict(id=id,repo=gh.repo,branch=old['branch'],commit=result['commit'],stack=old.get('stack',''),account=context['account'],paths=result['paths'],truncated=result.get('truncated',False),local_policy=result.get('local_policy'),script_blockers=result.get('script_blockers',[]),symlinks=result.get('symlinks',[]))
                 latest['inspections'][id]=item
                 latest['retry_inspection']=id
                 self.store.put('session',latest['id'],latest,core.user['id'])
@@ -543,7 +548,7 @@ class Assistant:
             # Existing deployments inspect their pinned revision until the user chooses a new source.
             result=gh.inspect(config.get('commit') or branch)
             item=dict(id=uid(),repo=gh.repo,branch=branch,commit=result['commit'],stack=body.get('stack',''),
-                      account=context['account'],paths=result['paths'],script_blockers=result.get('script_blockers',[]),symlinks=result.get('symlinks',[]),created=time.time(),owner=core.user['id'])
+                      account=context['account'],paths=result['paths'],truncated=result.get('truncated',False),local_policy=result.get('local_policy'),script_blockers=result.get('script_blockers',[]),symlinks=result.get('symlinks',[]),created=time.time(),owner=core.user['id'])
             self.store.put('script_inspection',item['id'],item,core.user['id'])
             scripts=[p for p in item['paths'] if p.endswith(('.py','.sh')) and not p.startswith(script_apps.ROOT+'/')][:200]
             requirements=[p for p in item['paths'] if p.endswith('.txt') and 'requirement' in p.lower()][:30]
@@ -662,6 +667,26 @@ class Assistant:
         if config: repo=config['repo']
         return Github(repo,context.get('token') or ''),context
 
+    def local_gate(self,session,inspection,files=(),environment=''):
+        report=local_policy.enforce(inspection,files,environment)
+        if report['status']=='pass': return None
+        if report.get('omitted_files') and not report.get('findings') and not report.get('unreadable_files') and not report.get('tree_truncated'):
+            return dict(local_policy=report,needs_input='Continue check_local_dependencies with this inspection before preparing deployment. Source changes are not required merely because this batch is incomplete.',inspection=inspection['id'])
+        prompt=local_policy.handoff(inspection,report)
+        errors=['On-premises dependency check: '+report['status']+'. Deployment preparation is blocked.']
+        errors += [f"{f['path']}:{f['line']} — {f['provider']} ({f['kind']})" for f in report.get('findings',[])[:12]]
+        recovery=dict(version=2,errors=errors,checks=['Reinspect the new commit after fixing cloud dependencies. A chat confirmation cannot override this check.'],
+            location='Deployment source inspection',stack=inspection.get('stack',''),prompt=prompt,
+            source={k:inspection[k] for k in ('repo','branch','commit') if k in inspection},feature_selection_saved=False)
+        self.event(session['id'],'handoff',errors[0],recovery=recovery)
+        return dict(status='handoff_saved',local_policy=report)
+
+    def deployment_inspection(self,session,config,commit):
+        current=self.store.get('session',session['id'],{})
+        return next((i for i in reversed(list(current.get('inspections',{}).values()))
+                     if i.get('repo')==config.get('repo') and i.get('commit')==commit
+                     and i.get('branch')==(config.get('branch') or 'main')),None)
+
     def action(self,core,s,kind,payload,confirm,summary,snapshot=None):
         a=dict(id=uid(),owner=core.user['id'],session=s['id'],kind=kind,payload=payload,
                confirm_text=confirm,summary=summary,status='pending',expires=time.time()+900,snapshot=snapshot)
@@ -740,18 +765,39 @@ class Assistant:
             existing=self.store.get('session',s['id']).get('inspections',{}).values()
             matched=next((v for v in reversed(list(existing)) if all(v.get(k)==value for k,value in dict(repo=gh.repo,branch=branch,commit=result['commit'],stack=a.get('stack',''),account=context['account']).items())),None)
             id=matched['id'] if matched else uid()
-            item=dict(id=id,repo=gh.repo,branch=branch,commit=result['commit'],stack=a.get('stack',''),account=context['account'],paths=result['paths'],script_blockers=result.get('script_blockers',[]),symlinks=result.get('symlinks',[]))
+            item=dict(id=id,repo=gh.repo,branch=branch,commit=result['commit'],stack=a.get('stack',''),account=context['account'],paths=result['paths'],truncated=result.get('truncated',False),local_policy=result.get('local_policy'),script_blockers=result.get('script_blockers',[]),symlinks=result.get('symlinks',[]))
             with self.lock:
                 current=self.store.get('session',s['id']); current['inspections'][id]=item
                 self.store.put('session',s['id'],current,core.user['id'])
                 review['inspected']=True
                 self.store.put('branch_selection',review['id'],review,core.user['id'])
+            if result.get('local_policy') and result['local_policy']['status']!='pass':
+                return dict(inspection=id,**inspection_context(result)) | (self.local_gate(s,item) or {})
             return dict(inspection=id,**inspection_context(result))
         if name=='read_repository_file':
             i=self.inspection(s,a['inspection']); path=source_path(a['path'])
-            if path not in i['paths']: raise ValueError('File was not in the inspected tree')
+            if path not in i['paths'] and not i.get('truncated',False):
+                raise ValueError('File is absent from the complete inspected tree at '+i['commit']+'. Check the exact branch/path; this is not an authentication failure.')
             gh,_=self.github(core,i['stack'],i['repo'],i['account'])
-            return dict(path=path,contents=redact(gh.file(path,i['commit']))[:20000])
+            # Probe the exact commit even when a tree was truncated or a model
+            # summary omitted this path. GitHub still enforces repository access.
+            contents=gh.file(path,i['commit'])
+            if path not in i['paths']:
+                with self.lock:
+                    current=self.store.get('session',s['id'])
+                    current['inspections'][i['id']]['paths'].append(path)
+                    self.store.put('session',s['id'],current,core.user['id'])
+            return dict(path=path,commit=i['commit'],contents=redact(contents)[:20000])
+        if name=='check_local_dependencies':
+            i=self.inspection(s,a['inspection'])
+            gh,_=self.github(core,i.get('stack',''),i['repo'],i.get('account',''))
+            result=local_policy.inspect_source(i['paths'],lambda path: gh.file(path,i['commit']),i.get('truncated',False),i.get('local_policy'))
+            with self.lock:
+                current=self.store.get('session',s['id'])
+                current['inspections'][i['id']]['local_policy']=result
+                self.store.put('session',s['id'],current,core.user['id'])
+            i={**i,'local_policy':result}
+            return self.local_gate(s,i) or dict(inspection=i['id'],local_policy=result)
         if name=='propose_source_repair':
             i=self.inspection(s,a['inspection'])
             gh,_=self.github(core,i.get('stack',''),i['repo'],i.get('account',''))
@@ -789,6 +835,8 @@ class Assistant:
             compose_source=str(PurePosixPath(stack['config'].get('run_directory') or '.')/a['compose_path'])
             if a['compose_path'] not in [f['path'] for f in a['files']] and compose_source not in i['paths']:
                 raise ValueError('Compose path does not exist in source or prepared files')
+            blocked=self.local_gate(s,i,a['files'],stack['config'].get('environment',''))
+            if blocked: return blocked
             draft=dict(id=uid(),owner=core.user['id'],session=s['id'],stack=resource_id(stack),name=stack['name'],inspection=i,
                        files=a['files'],compose_path=a['compose_path'],summary=a['summary'],snapshot=fingerprint(stack['config']),created=time.time())
             # File paths are relative to the deployment run directory. Capture exact originals for review.
@@ -827,10 +875,12 @@ class Assistant:
             compose=safe_path(a['compose_path'])
             if compose not in [f['path'] for f in a['files']] and str(PurePosixPath(directory)/compose) not in i['paths']:
                 raise ValueError('Compose path does not exist in source or prepared files')
+            blocked=self.local_gate(s,i,a['files'])
+            if blocked: return blocked
             config=dict(server_id=a['server_id'],git_provider='github.com',git_https=True,repo=i['repo'],git_account=i['account'],
                 branch=i['branch'],commit=i['commit'],run_directory=directory,file_paths=[compose],managed_files=a['files'],
                 config_files=[{'path':f['path']} for f in a['files'] if f['path']!=compose],run_build=True,auto_pull=False,auto_update=False,destroy_before_deploy=False,portal_enabled=True,gateway_only=True)
-            return self.action(core,s,'create',{'name':a['name'],'config':config,'owner_group_id':owner,'host_mounts':host_mounts(a['files'])},a['name'],'Create deployment settings. This does not start containers.')
+            return self.action(core,s,'create',{'name':a['name'],'config':config,'owner_group_id':owner,'host_mounts':host_mounts(a['files']),'policy_inspection':i['id']},a['name'],'Create deployment settings. This does not start containers.')
         if name=='propose_operation':
             if a['operation'] not in ('start','stop','redeploy'): raise ValueError('Unsupported operation')
             stack=core.api('read','GetStack',{'stack':a['stack']})
@@ -855,6 +905,12 @@ class Assistant:
                 if any(r['conflicts'] for r in report['ports']):
                     self.event(s['id'],'ports','Port conflict detected. Choose an alternative host port before deploying.',stack=p['stack'],report=report)
                     return {'port_review':True,'needs_input':'Port conflict: ask the user to choose another host port.',**report}
+                commit=p.get('commit') or stack['config'].get('commit') or stack.get('info',{}).get('deployed_hash')
+                i=self.deployment_inspection(s,stack['config'],commit)
+                if not i: return {'needs_input':'Inspect this exact repository/branch/commit for the mandatory on-premises dependency check before proposing Start or Deploy.'}
+                blocked=self.local_gate(s,i,stack['config'].get('managed_files',[]),stack['config'].get('environment',''))
+                if blocked: return blocked
+                p['policy_inspection']=i['id']
             return self.action(core,s,'operation',p,stack['name'],('First deploy ' if first else a['operation'].capitalize()+' ')+stack['name'],fingerprint(stack['config']))
         if name=='developer_handoff':
             details=self.recovery_details(self.store.get('session',s['id']),[dict(tool='developer_handoff',error='Repository changes requested by source analysis.')])
@@ -894,13 +950,21 @@ class Assistant:
                 if stack_id:
                     stack=core.api('read','GetStack',{'stack':stack_id})
                     if fingerprint(stack['config'])!=action['snapshot']: raise ValueError('Deployment settings changed since review; prepare a new action')
+                if action['kind']=='create' or (action['kind']=='operation' and payload['operation']!='stop'):
+                    i=self.inspection({'id':session},payload.get('policy_inspection',''))
+                    config=payload['config'] if action['kind']=='create' else stack['config']
+                    commit=payload.get('commit') or config.get('commit') or stack.get('info',{}).get('deployed_hash')
+                    if i['repo']!=config.get('repo') or i['commit']!=commit or i['branch']!=(config.get('branch') or 'main'):
+                        raise ValueError('On-premises review does not match this deployment source')
+                    if self.local_gate({'id':session},i,config.get('managed_files',[]),config.get('environment','')):
+                        raise ValueError('On-premises dependency check blocked execution; reinspect the source')
                 self.event(session,'progress','Executing confirmed '+action['kind'])
                 if action['kind']=='create':
                     files=payload['config'].get('managed_files',[])
                     if files:
                         validate_files(files,allow_bind_mounts=bool(mounts))
                         if host_mounts(files)!=mounts: raise ValueError('Host mappings changed since review')
-                    result=core.api('write','CreateStack',{k:v for k,v in payload.items() if k!='host_mounts'})
+                    result=core.api('write','CreateStack',{k:v for k,v in payload.items() if k not in ('host_mounts','policy_inspection')})
                     stack_id=resource_id(result)
                     with self.lock:
                         s=self.store.get('session',session); s['stack']=stack_id; self.store.put('session',session,s,core.user['id'])
@@ -968,7 +1032,9 @@ class Assistant:
                         time.sleep(2)
                     else: raise ValueError('Platform job is still running. Check Updates; do not submit it again.')
                     services=core.api('read','ListStackServices',{'stack':stack_id})
-                    action['result'].update(message='Platform execution completed. Service state is shown below; HTTP application behavior has not been independently tested.',services=services)
+                    action['result'].update(message='Platform execution completed. Container status does not verify application installation or HTTP/login behavior.',
+                                            services=service_evidence(services))
+                    if operation != 'stop': action['result']['verification']=verification_report(services)
                 action['status']='completed'; task['status']='completed'
                 self.event(session,'result',action['result']['message'],result=action['result'])
             finally: lock.release()

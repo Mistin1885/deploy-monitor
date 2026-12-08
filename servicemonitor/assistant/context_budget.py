@@ -17,7 +17,7 @@ def request_budget(system, history, tools, max_output):
 def inspection_context(source):
     """Keep exact evidence for a small sample; never call omitted links safe."""
     result = dict(source)
-    for field, limit in [('paths', 150), ('script_blockers', 12), ('deployment_candidates', 20)]:
+    for field, limit in [('paths', 150), ('script_blockers', 12), ('deployment_candidates', 20), ('submodules', 20)]:
         items = source.get(field, [])
         result[field] = items[:limit]
         result[field + '_count'] = len(items)
@@ -31,5 +31,6 @@ def inspection_context(source):
                                      omitted=max(0, len(links)-12))
     result['evidence_note'] = ('Lists are bounded for model context; full inspection evidence is retained. '
                                'Omitted or uninspected links are not verified safe. Read specific files as needed; '
-                               'never propose bulk deletion from this summary.')
+                               'never propose bulk deletion from this summary. Absence from a bounded list is not evidence '
+                               'that a file is missing. Read the exact configured/requested path at this commit first.')
     return result

@@ -14,6 +14,7 @@ import StackInfo from "./info";
 import StackServices from "./services";
 import StackLog from "./log";
 import TerminalSection from "@/components/terminal/section";
+import DeploymentProgress from "./progress";
 
 type StackTabsView = "Config" | "Info" | "Services" | "Log" | "Terminals" | "History";
 
@@ -151,6 +152,7 @@ export default function StackTabs({ id }: { id: string }) {
       )}
       value={view}
     >
+      <DeploymentProgress id={id} />
       {View}
     </Tabs>
   );

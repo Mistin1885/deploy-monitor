@@ -35,52 +35,18 @@ export const DeployStack = ({
     { stack: id },
     { refetchInterval: 5_000 },
   ).data?.deploying;
-  const services = useRead("ListStackServices", { stack: id }).data;
-  const container_state =
-    (service
-      ? services?.find((s) => s.service === service)?.container?.state
-      : undefined) ?? Types.ContainerStateStatusEnum.Empty;
-
-  if (!stack || state === Types.StackState.Unknown) {
-    return null;
-  }
-  const deployed =
-    state !== undefined &&
-    (service !== undefined
-      ? container_state !== Types.ContainerStateStatusEnum.Empty
-      : [
-          Types.StackState.Running,
-          Types.StackState.Paused,
-          Types.StackState.Stopped,
-          Types.StackState.Restarting,
-          Types.StackState.Unhealthy,
-        ].includes(state));
-
-  if (deployed) {
-    return (
-      <ConfirmModalWithDisable
-        confirmText={`${stack?.name}${service ? ` - ${service}` : ""}`}
-        icon={<ICONS.Deploy size="1rem" />}
-        onConfirm={() =>
-          deploy({ stack: id, services: service ? [service] : [] })
-        }
-        disabled={isPending}
-        loading={isPending || deploying}
-      >
-        Deploy
-      </ConfirmModalWithDisable>
-    );
-  }
+  if (!stack || state === Types.StackState.Unknown) return null;
 
   return (
-    <ConfirmButton
+    <ConfirmModalWithDisable
+      confirmText={`${stack.name}${service ? ` - ${service}` : ""}`}
       icon={<ICONS.Deploy size="1rem" />}
-      onClick={() => deploy({ stack: id, services: service ? [service] : [] })}
-      disabled={isPending}
+      onConfirm={() => deploy({ stack: id, services: service ? [service] : [] })}
+      disabled={isPending || deploying}
       loading={isPending || deploying}
     >
       Deploy
-    </ConfirmButton>
+    </ConfirmModalWithDisable>
   );
 };
 

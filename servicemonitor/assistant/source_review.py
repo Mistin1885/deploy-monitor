@@ -62,11 +62,23 @@ def inspect_links(gh, tree):
     return result
 
 
+def is_deployment_file(path):
+    name = PurePosixPath(path).name.lower()
+    return name.startswith('dockerfile') or ('compose' in name and name.endswith(('.yaml', '.yml')))
+
+
+def inspection_priority(path):
+    name = PurePosixPath(path).name.lower()
+    return (0 if is_deployment_file(path) or name == '.gitmodules' else
+            1 if name in ('readme.md', '.env.example', '.dockerignore') else 2,
+            path.count('/'), len(path), path)
+
+
 def deployment_candidates(paths):
     result = []
-    for path in paths:
+    for path in sorted(paths, key=inspection_priority):
         name = PurePosixPath(path).name.lower()
-        if not (name.startswith('dockerfile') or ('compose' in name and name.endswith(('.yaml', '.yml')))):
+        if not is_deployment_file(path):
             continue
         test_only = any(token in path.lower() for token in ('playwright', 'test', 'benchmark', 'screenshot'))
         result.append(dict(path=path, kind='dockerfile' if name.startswith('dockerfile') else 'compose',

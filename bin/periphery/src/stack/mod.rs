@@ -25,6 +25,7 @@ pub mod managed;
 pub mod releases;
 pub mod ports;
 pub mod network;
+pub mod redact;
 
 #[instrument(
   "MaybeLoginRegistry",

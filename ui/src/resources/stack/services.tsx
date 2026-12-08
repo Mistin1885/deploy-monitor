@@ -8,7 +8,7 @@ import StackServiceLink from "@/components/stack-service-link";
 import { StatusBadge } from "mogh_ui";
 import { containerStateIntention, swarmStateIntention } from "@/lib/color";
 import DockerResourceLink from "@/components/docker/link";
-import { Group } from "@mantine/core";
+import { Group, Text } from "@mantine/core";
 import ContainerPorts from "@/components/docker/container-ports";
 
 export default function StackServices({
@@ -25,6 +25,7 @@ export default function StackServices({
 
   return (
     <Section titleOther={titleOther} mb="md">
+      <Text size="sm" mb="sm">Container status does not verify application setup. Check the deployment README for first-time initialization, then open the service link to verify login and expected behavior.</Text>
       {info?.swarm_id ? (
         <StackServicesSwarm stackId={id} services={services} />
       ) : info?.server_id ? (
@@ -154,6 +155,11 @@ function StackServicesServer({
               />
             );
           },
+        },
+        {
+          accessorKey: "container.status",
+          header: "Docker status",
+          cell: ({ row }) => row.original.container?.status || "Not reported",
         },
         {
           accessorKey: "container.image",

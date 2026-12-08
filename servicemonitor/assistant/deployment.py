@@ -6,7 +6,8 @@ from pathlib import PurePosixPath
 from urllib.parse import quote, urlparse
 import yaml
 from providers import request_json
-from source_review import source_path, inspect_links, deployment_candidates
+from source_review import source_path, inspect_links, deployment_candidates, is_deployment_file, inspection_priority
+from local_policy import inspect_source
 
 FALLBACK_PROMPT = '''Prepare this repository for Deploy Monitor (Docker Compose on a Linux LAN server).
 Inspect the actual project before changing files. Preserve application behavior.
@@ -15,7 +16,7 @@ Inspect the actual project before changing files. Preserve application behavior.
 3. Use a production start command, listen on 0.0.0.0 inside the container, and document the container port. Make the published port configurable (for example 127.0.0.1:${APP_PORT:-18080}:3000).
 4. Keep build context and COPY paths inside the repo. Do not rely on files from the developer's machine. Avoid privileged containers, host networking and Docker socket mounts.
 5. Preserve data with named volumes when needed. If a specific host data path is requested, preserve that requirement and explain its exact bind mount and ownership needs; Deploy Monitor administrators can explicitly review /data/<directory> mappings. Do not put secrets or production data in the image/repository. Provide .env.example with placeholders; distinguish build-time public variables from server-only secrets.
-6. Keep an existing database or Supabase connection unless a change is explicitly requested. Do not reset databases, run destructive migrations or silently change authentication/data models.
+6. All required runtime services and persistent data must be on premises. Block cloud databases such as hosted Supabase, Firebase, Neon, PlanetScale, Turso or Atlas, and inspect cloud storage, identity, cache/queues, realtime, search/vector and required inference/API dependencies. Prepare a repository-specific migration plan to local PostgreSQL or another suitable self-hosted service, including authentication, RLS/ACL, storage and data compatibility. Do not merely change a URL or replace all data models with PostgreSQL. Preserve existing data; never reset databases, run destructive migrations or silently change authentication. Optional cloud features must be disabled by default and must not be necessary for core operation. Report incomplete evidence as unverified and recheck the pushed source before deployment.
 7. Add a health check only when it accurately tests this app. Verify docker compose config, build, startup and HTTP behavior; report what was actually tested.
 8. Cloudflare/Nginx ingress requires application bridge networking and loopback published ports. Host ports 9000–9100 are reserved; the future gateway listens on 127.0.0.1:9000. Service-to-service calls use Docker DNS, not host.docker.internal with loopback-bound ports. Host networking belongs only to the separately configured gateway. For optional Hub notifications, accept SERVICE_HUB_NOTIFY_URL and a per-service token supplied through secrets. Send with a bounded timeout; absent/offline Hub must never fail the main task, startup or health check. Do not publish notification ports, add Hub depends_on or embed tokens. Platform settings can attach selected services to its private notification network.
 9. Return the exact Deploy Monitor settings: repository branch, run directory, Compose path, Dockerfile path, build context, environment variable names, ports and volumes.
@@ -199,25 +200,47 @@ class Github:
         sha=self.head(branch)
         tree=self.request('git/trees/'+sha+'?recursive=1')
         entries=[x for x in tree.get('tree',[]) if x.get('type')=='blob' and x.get('mode') in ('100644','100755')]
-        paths=[x['path'] for x in entries][:3000]
+        # Retain the API's complete path evidence; bound only the model view.
+        # Alphabetical truncation discards root/deploy files in large app trees.
+        paths=sorted((x['path'] for x in entries), key=inspection_priority)
         selected=[]
         for path in paths:
             name=PurePosixPath(path).name.lower()
-            if name in ('package.json','pyproject.toml','requirements.txt','readme.md','cargo.toml','go.mod','.env.example','.dockerignore') or name.startswith('dockerfile') or name in ('compose.yaml','compose.yml','docker-compose.yml','docker-compose.yaml'):
+            if name in ('package.json','pyproject.toml','requirements.txt','readme.md','cargo.toml','go.mod','.env.example','.dockerignore','.gitmodules') or is_deployment_file(path):
                 selected.append(path)
-        selected.sort(key=lambda x:(x.count('/'),len(x)))
+        deployment_dirs={str(PurePosixPath(p).parent) for p in paths if is_deployment_file(p)}
+        def selected_priority(path):
+            name=PurePosixPath(path).name.lower()
+            if name=='.gitmodules': rank=0
+            elif is_deployment_file(path) and not path.startswith(('.devcontainer/', '.github/')): rank=1
+            elif name=='readme.md' and str(PurePosixPath(path).parent) in deployment_dirs: rank=2
+            elif '/' not in path: rank=3
+            else: rank=4
+            return rank, path.count('/'), len(path), path
+        selected.sort(key=selected_priority)
+        cache={}
+        def read_file(path):
+            if path not in cache: cache[path]=self.file(path,sha)
+            return cache[path]
         files=[]; size=0
         for path in selected[:18]:
             try:
-                contents=self.file(path,sha)
+                contents=read_file(path)
             except (ValueError,UnicodeDecodeError): continue
-            contents=redact(contents)[:6000]
-            if size+len(contents)>18000: break
+            contents=redact(contents)[:4000 if PurePosixPath(path).name.lower()=='readme.md' else 6000]
+            if size+len(contents)>18000: continue
             files.append({'path':path,'contents':contents}); size+=len(contents)
         links=inspect_links(self,tree)
         blockers=[f"Source link {link['path']} is {link['status']}; use propose_source_repair for a reviewed source change, or review repository-managed deployment files." for link in links if link['status']!='safe']
+        submodules=[dict(path=x['path'],commit=x['sha']) for x in tree.get('tree',[]) if x.get('mode')=='160000']
+        local_policy=inspect_source(paths,read_file,tree.get('truncated',False))
         return dict(repo=self.repo,branch=branch,commit=sha,paths=paths,files=files,
-                    truncated=tree.get('truncated',False) or len(entries)>3000,
+                    local_policy=local_policy,
+                    truncated=tree.get('truncated',False), submodules=submodules,
+                    source_guidance=('Read .gitmodules and deployment README before building. Gitlinks pin separate repositories; '
+                        'a normal clone does not populate them. Review submodule URLs and authentication, then configure '
+                        'the existing Pre Deploy hook with git submodule update --init --recursive if required. '
+                        'Do not generate replacement dependency files or assume the parent Git token applies to every submodule.' if submodules else ''),
                     symlinks=links,script_blockers=blockers,deployment_candidates=deployment_candidates(paths))
 
     def commit(self,branch,expected,files,message,allow_bind_mounts=False):

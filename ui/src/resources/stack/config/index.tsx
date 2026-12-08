@@ -487,7 +487,7 @@ export default function StackConfig({
         pre_deploy: (value, set) => (
           <ConfigItem
             label="Pre Deploy"
-            description="Execute a shell command before running docker compose up. The 'path' is relative to the Run Directory"
+            description="Runs before image build and Compose up on every Deploy. Path is relative to Run Directory. For repositories with submodules, review .gitmodules URLs and access first, then use git submodule update --init --recursive from the repository root. This does not inherit credentials for other repositories."
           >
             <SystemCommand
               value={value}
@@ -505,7 +505,7 @@ export default function StackConfig({
         post_deploy: (value, set) => (
           <ConfigItem
             label="Post Deploy"
-            description="Execute a shell command after running docker compose up. The 'path' is relative to the Run Directory"
+            description="Runs after Compose up on every Deploy, without waiting for application readiness. Path is relative to Run Directory. Use repeatable commands only; first-time installation, password creation and destructive migrations need a separate reviewed setup step."
           >
             <SystemCommand
               value={value}

@@ -205,6 +205,7 @@ class Pipeline:
                     for script in D.glob("*.py"):
                         ast.parse(script.read_text(), filename=str(script))
                     self.command(["python3", "-m", "unittest", "discover", "-s", str(D / "tests"), "-p", "test_*.py"])
+                    self.command(["bash", str(D / "assistant" / "test.sh")], monitor=True, monitor_source=True)
                     self.command(["python3", str(D / "prepare.py")])
                     # Preflight chooses a private port and writes .env; it never stops another service.
                     self.command(["python3", str(D / "preflight.py")])

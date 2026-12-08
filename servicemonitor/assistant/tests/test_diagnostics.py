@@ -58,7 +58,8 @@ class WorkflowTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.store=Store(Path(self.temp.name)/'db','x'*40)
         self.store.save_config(DEFAULTS|dict(enabled=True,auto_debug=False))
         self.assistant=Assistant(self.store)
-        self.session=dict(id='s',owner='u',stack='stack',messages=[],inspections={})
+        from local_policy import report
+        self.session=dict(id='s',owner='u',stack='stack',messages=[],inspections={'i':dict(id='i',repo='o/r',branch='main',commit='sha',local_policy=report([],checked=1))})
         self.store.put('session','s',self.session,'u')
         self.resource=stack();self.containers=[];self.services=[]
         self.core=Mock(user=USER,auth='auth')
