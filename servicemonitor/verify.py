@@ -102,6 +102,7 @@ def verify_directory_auth(config, port):
         expect('Invalid API secret rejected',json_request('/api/deployments/links',port,headers={'X-Api-Key':key['key'],'X-Api-Secret':'invalid-test-secret'})[0] in (401,403),True)
     finally:
         expect('Temporary integration key revoked',json_request('/auth/manage/DeleteApiKey',port,{'key':key['key']},auth)[0],200)
+sys.stdout.reconfigure(line_buffering=True)
 try:
     config=json.loads(run(COMPOSE+['config','--format','json']))
     port=int(config['services']['gateway']['environment']['BU18_PORT'])
@@ -160,5 +161,6 @@ try:
                 code=run(probe+['--noproxy','*','--silent','--max-time','10','--output','/dev/null','--write-out','%{http_code}','-H','X-Forwarded-For: 127.0.0.1','-H','CF-Connecting-IP: 10.255.1.1',url])
                 expect('Spoofed forwarding headers rejected',code,'403')
     print('LAN follow-up: open http://<host-10.255-address>:'+str(port)+' from a second allowed machine. This script cannot verify that remote network path.')
-except Exception as e:
-    print('FAIL:',e,file=sys.stderr); sys.exit(1)
+except Exception as error:
+    print(f'FAIL [{type(error).__name__}]: {error or "No error details were provided"}',file=sys.stderr)
+    sys.exit(1)

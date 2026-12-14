@@ -53,15 +53,20 @@ def verify_portal(config, port, auth, request, expect):
     while api('/read/GetServerState',{'server':target['id']}).get('status') != 'Ok':
         if time.monotonic() >= deadline: raise RuntimeError('Periphery did not become ready for portal probes')
         time.sleep(1)
-    groups=api('/access/status')['groups']
-    owner=next(g for g in groups if g.get('platform_admin'))
+    access=api('/access/status')
+    ownership={}
+    if access['active']:
+        owner=next((g for g in access['groups'] if g.get('platform_admin')),None)
+        if owner is None:
+            raise RuntimeError('Portal probe requires a platform administrator group when group access is active')
+        ownership['owner_group_id']=rid(owner)
     suffix=str(time.time_ns()); name='cicd-portal-'+suffix
     image=config['services']['assistant']['image']
     created=[]; mock=None
     try:
         compose={'services':{'web':{'image':image,'entrypoint':['python','-m','http.server','8080'],'ports':['0:8080'],'healthcheck':{'disable':True}}}}
         ep={'endpoint_id':'','name':'Probe','service':'web','target_port':8080,'scheme':'http','subdomain':'probe-'+suffix,'access_mode':'private','primary':True}
-        resource=api('/write/CreateStack',{'name':name,'owner_group_id':rid(owner),'config':{'server_id':target['id'],'file_contents':json.dumps(compose),'run_build':False,'auto_pull':False,'send_alerts':False,'portal_endpoints':[ep],'hub_notify_services':['web']}})
+        resource=api('/write/CreateStack',{'name':name,**ownership,'config':{'server_id':target['id'],'file_contents':json.dumps(compose),'run_build':False,'auto_pull':False,'send_alerts':False,'portal_endpoints':[ep],'hub_notify_services':['web']}})
         id=rid(resource);created.append(id)
         expect('New deployment defaults gateway-only',resource['config']['gateway_only'],True)
         expect('New deployment defaults portal visibility',resource['config']['portal_enabled'],True)
@@ -71,7 +76,7 @@ def verify_portal(config, port, auth, request, expect):
         saved=resource['config']['portal_endpoints'][0]
         expect('Stable endpoint ID generated',bool(saved['endpoint_id']),True)
         expect('Unstarted deployment appears in catalog',any(v['deployment_id']==id for v in catalog()),True)
-        status,_=request('/write/CreateStack',port,{'name':name+'-duplicate','owner_group_id':rid(owner),'config':{'portal_endpoints':[ep]}},auth)
+        status,_=request('/write/CreateStack',port,{'name':name+'-duplicate',**ownership,'config':{'portal_endpoints':[ep]}},auth)
         expect('Duplicate subdomain rejected',status!=200,True)
         job('DeployStack',id)
         # Startup completed before the temporary receiver is created.

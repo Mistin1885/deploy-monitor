@@ -13,9 +13,12 @@ def verify_automation(port, auth, request, expect):
         return resource.get('id') or resource['_id']['$oid']
 
     access = api('/access/status')
-    if not access.get('active'):
-        raise RuntimeError('Group-actor regression probe requires active group access')
-    owner = next(group for group in access['groups'] if group.get('platform_admin'))
+    if not access['active']:
+        print('SKIP: Scheduled group-actor probe requires active group access')
+        return
+    owner = next((group for group in access['groups'] if group.get('platform_admin')), None)
+    if owner is None:
+        raise RuntimeError('Scheduled group-actor probe requires a platform administrator group when group access is active')
     owner_id = identity(owner)
     suffix = str(time.time_ns())
     created = []
