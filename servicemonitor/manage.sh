@@ -25,7 +25,7 @@ case "${1:-status}" in
     "${compose[@]}" down --remove-orphans
     ;;
   verify) python3 "$DEPLOY_DIR/verify.py" ;;
-  status) "${compose[@]}" ps ;;
+  status) "${compose[@]}" ps --all ;;
   logs) "${compose[@]}" logs --tail=100 -f ;;
   config) "${compose[@]}" config --quiet ;;
   *) echo 'Usage: manage.sh {up|up-source|start|stop|down|status|logs|config|source|verify}' >&2; exit 2 ;;

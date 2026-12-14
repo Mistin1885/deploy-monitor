@@ -27,13 +27,13 @@ RUN --mount=type=cache,id=deploy-monitor-cargo-registry,target=/usr/local/cargo/
 FROM node:24.19.0-alpine AS ui-builder
 WORKDIR /builder
 RUN corepack enable && corepack prepare yarn@1.22.22 --activate
-ENV YARN_CACHE_FOLDER=/yarn-cache
+COPY servicemonitor/install-yarn-dependencies.sh /usr/local/bin/install-yarn-dependencies
 COPY client/core/ts/package.json client/core/ts/yarn.lock ./client/
-RUN --mount=type=cache,id=deploy-monitor-yarn,target=/yarn-cache,sharing=locked \
-    cd client && yarn install --frozen-lockfile
+RUN --mount=type=cache,id=deploy-monitor-yarn-npm-v1,target=/yarn-cache,sharing=locked \
+    sh /usr/local/bin/install-yarn-dependencies client
 COPY ui/package.json ui/yarn.lock ./ui/
-RUN --mount=type=cache,id=deploy-monitor-yarn,target=/yarn-cache,sharing=locked \
-    cd ui && yarn install --frozen-lockfile
+RUN --mount=type=cache,id=deploy-monitor-yarn-npm-v1,target=/yarn-cache,sharing=locked \
+    sh /usr/local/bin/install-yarn-dependencies ui
 COPY client/core/ts ./client
 RUN cd client && yarn build && yarn link
 COPY ui ./ui
