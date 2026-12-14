@@ -71,6 +71,15 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(result, 1)
         self.assertFalse(any("prune" in c for c in commands))
 
+    def test_assistant_venv_setup_failure_stops_before_cleanup(self):
+        prepare = ["bash", str(ci.D / "assistant" / "test.sh"), "--prepare-only"]
+        result, commands, status = self.execute(fail=lambda c: c == prepare)
+        self.assertEqual(result, 1)
+        self.assertEqual(status["phase"], "preflight")
+        self.assertIn(prepare, commands)
+        self.assertFalse(any("prune" in c for c in commands))
+        self.assertNotIn(ci.COMPOSE + ["build"], commands)
+
     def test_cleanup_retains_cache_and_honors_space_target(self):
         commands = ci.cleanup_commands(50)
         cache = commands[0]

@@ -90,6 +90,9 @@ are changed by these scripts.
 
 1. Validate the fork, Docker access and local endpoint. Lock against overlapping
    pipeline runs. Record revision, dirty state and a SHA-256 source fingerprint.
+   For deployments, prepare the Assistant test virtual environment before cache
+   cleanup. On Debian or Ubuntu without `uv`, install `python3-venv` for the system
+   Python or the matching versioned package for a custom `ASSISTANT_PYTHON`.
 2. Run bounded `docker buildx prune --builder default --force` with a 20 GiB
    cache target and `--min-free-space` matching the configured free-space guard,
    then `docker image prune --force`. Recent reusable cache is retained when
@@ -99,8 +102,9 @@ are changed by these scripts.
 3. Require 40 GiB available on the checkout and Docker data filesystem before
    building. Check shell/Python syntax, Git whitespace and pipeline tests. Prepare
    existing credentials, select an available internal port, validate Compose.
-   Run `assistant/test.sh` to prepare/reuse `.dev/assistant-venv` and execute the
-   real LangGraph workflow tests. Dependency setup failure stops before build/start.
+   Run `assistant/test.sh` to validate or install dependencies in
+   `.dev/assistant-venv` and execute the real LangGraph workflow tests.
+   Dependency setup failure stops before build/start.
 4. Build all platform images. The Dockerfile runs Git write/commit tests,
    release-history/port tests, TypeScript client/UI builds and port-parser tests.
    During build/start, check free space every two seconds. Cancel the command if

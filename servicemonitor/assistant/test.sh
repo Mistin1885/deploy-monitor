@@ -14,17 +14,39 @@ check_environment() {
   "$test_env/bin/python" "$assistant_dir/check_dependencies.py"
 }
 
-if ! check_environment 2>/dev/null; then
+prepare_venv() {
+  local python="${ASSISTANT_PYTHON:-python3}"
   if command -v uv >/dev/null; then
     if [[ ! -x "$test_env/bin/python" ]]; then
-      uv venv --python "${ASSISTANT_PYTHON:-python3}" "$test_env"
+      uv venv --python "$python" "$test_env"
     fi
+  elif ! "$test_env/bin/python" -m pip --version >/dev/null 2>&1; then
+    # A failed Debian/Ubuntu venv bootstrap can leave a Python executable without pip.
+    if ! command -v "$python" >/dev/null; then
+      printf 'Assistant test Python was not found: %s\n' "$python" >&2
+      return 1
+    fi
+    if ! "$python" -c 'import venv, ensurepip' 2>/dev/null; then
+      printf '%s lacks venv/ensurepip support. Install it before deploying.\n' "$python" >&2
+      echo 'On Debian or Ubuntu, run: sudo apt-get install python3-venv' >&2
+      echo 'For a custom ASSISTANT_PYTHON, install its matching pythonX.Y-venv package.' >&2
+      return 1
+    fi
+    "$python" -m venv "$test_env"
+  fi
+}
+
+if [[ "${1:-}" == --prepare-only ]]; then
+  check_environment >/dev/null 2>&1 || prepare_venv
+  exit 0
+fi
+
+if ! check_environment 2>/dev/null; then
+  prepare_venv
+  if command -v uv >/dev/null; then
     uv pip install --python "$test_env/bin/python" -r "$assistant_dir/requirements.txt"
     uv pip check --python "$test_env/bin/python"
   else
-    if [[ ! -x "$test_env/bin/python" ]]; then
-      "${ASSISTANT_PYTHON:-python3}" -m venv "$test_env"
-    fi
     "$test_env/bin/python" -m pip install -r "$assistant_dir/requirements.txt"
     "$test_env/bin/python" -m pip check
   fi

@@ -6,8 +6,16 @@ image, configure Compose, build, deploy and keep the latest five image versions.
 
 ## Run
 
-From the root of this checkout on a Linux host with Git, Python 3, Docker Engine,
-Docker Compose and Buildx:
+From the root of this checkout on a Linux host with Git, Python 3.12 or newer,
+Docker Engine, Docker Compose and Buildx. On Debian or Ubuntu, install venv
+support for the system Python if `uv` is unavailable:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y python3-venv
+```
+
+Run the deployment commands from the repository root:
 
 ```bash
 bash deploy/deploy.sh start

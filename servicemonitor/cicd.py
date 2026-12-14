@@ -187,6 +187,8 @@ class Pipeline:
                     self.command(["python3", str(D / "network_audit.py"), "--output", str(self.run_dir / "network-audit.json")])
                     self.record("complete", result="passed")
                     return 0
+                if action == "deploy":
+                    self.command(["bash", str(D / "assistant" / "test.sh"), "--prepare-only"])
                 root = capture(["docker", "info", "--format", "{{.DockerRootDir}}"])
                 if root and Path(root).exists():
                     self.disk_paths.append(Path(root))
