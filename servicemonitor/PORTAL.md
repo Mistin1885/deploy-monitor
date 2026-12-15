@@ -49,7 +49,7 @@ converted to an empty successful catalog.
 Portal-only fields are annotated in Rust types and local OpenAPI `/docs`:
 
 - `portal_enabled`: Hub visibility/routing intent, never container lifecycle.
-- `portal_max_body_size`: Hub gateway only, default `1g`, integer k/m/g from 1k through 100g. Saving updates all deployment routes after catalog sync and validated Nginx reload; no service redeploy. This cannot override Cloudflare or the application’s own limits. Unlimited/zero is rejected.
+- `portal_max_body_size`: Hub gateway only, integer k/m/g from 1k through 100g. New deployments and cleared inputs use `1g`. The catalog also returns `1g` for legacy blank values. Saving updates all deployment routes after catalog sync and validated Nginx reload; no service redeploy. This cannot override Cloudflare or the application’s own limits. Unlimited/zero is rejected.
 - `portal_endpoints`: persistent endpoint IDs, service/target port, protocol,
   subdomain, `private`/`public`, primary. Blank subdomain is an unpublished draft.
 - `public_url`: `https://<subdomain>.<PORTAL_BASE_DOMAIN>`, not external verification.

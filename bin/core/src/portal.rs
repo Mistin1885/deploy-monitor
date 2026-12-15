@@ -1,7 +1,10 @@
 //! Optional Service Hub metadata. Never calls Service Hub or Cloudflare.
 use anyhow::{bail, Context};
 use database::{bson::{doc, oid::ObjectId}, mungos::find::find_collect};
-use komodo_client::entities::{stack::{PartialStackConfig, PortalAccessMode, Stack}, user::User};
+use komodo_client::entities::{
+    stack::{DEFAULT_PORTAL_MAX_BODY_SIZE, PartialStackConfig, PortalAccessMode, Stack},
+    user::User,
+};
 use std::collections::HashSet;
 use crate::state::db_client;
 
@@ -27,9 +30,18 @@ pub fn body_limit(value: &str) -> bool {
         && number.parse::<u64>().ok().and_then(|n| n.checked_mul(multiplier)).is_some_and(|n| n >= 1024 && n <= 100*1024*1024*1024)
 }
 
+pub fn body_limit_or_default(value: &str) -> &str {
+    let value = value.trim();
+    if value.is_empty() {
+        DEFAULT_PORTAL_MAX_BODY_SIZE
+    } else {
+        value
+    }
+}
+
 pub async fn validate_config(id: Option<&str>, config: &mut PartialStackConfig, user: &User) -> anyhow::Result<()> {
     if let Some(limit) = &mut config.portal_max_body_size {
-        *limit = limit.trim().to_ascii_lowercase();
+        *limit = body_limit_or_default(limit).to_ascii_lowercase();
         if !body_limit(limit) { bail!("Gateway upload limit must be 1k–100g using k, m or g (default 1g); unlimited is not supported."); }
     }
     let previous = match id { Some(id) => Some(crate::resource::get::<Stack>(id).await?), None => None };
@@ -89,6 +101,12 @@ mod tests {
         for value in ["", "0", "0g", "01g", "101g", "1.5g", "1g;return 200", "1\ng", "1G"] { assert!(!body_limit(value)); }
         let old: komodo_client::entities::stack::StackConfig = serde_json::from_value(serde_json::json!({})).unwrap();
         assert_eq!(old.portal_max_body_size, "1g");
+    }
+    #[test]
+    fn blank_upload_limits_use_the_default_without_overriding_custom_limits() {
+        for (input, expected) in [("", "1g"), (" \t", "1g"), ("512m", "512m"), ("0g", "0g")] {
+            assert_eq!(body_limit_or_default(input), expected);
+        }
     }
     #[test] fn labels_and_urls_cannot_inject_routes() {
         for label in ["", "a.b", "-a", "a-", "A", "a/b", "x;return 200", "*"] { assert!(!dns_label(label)); }

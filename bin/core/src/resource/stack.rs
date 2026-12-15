@@ -11,8 +11,8 @@ use komodo_client::{
     resource::Resource,
     server::Server,
     stack::{
-      PartialStackConfig, Stack, StackConfig, StackConfigDiff,
-      StackInfo, StackListItem, StackListItemInfo,
+      DEFAULT_PORTAL_MAX_BODY_SIZE, PartialStackConfig, Stack, StackConfig,
+      StackConfigDiff, StackInfo, StackListItem, StackListItemInfo,
       StackQuerySpecifics, StackServiceWithUpdate, StackState,
     },
     swarm::Swarm,
@@ -280,6 +280,8 @@ impl super::KomodoResource for Stack {
   ) -> anyhow::Result<()> {
     config.portal_enabled.get_or_insert(true);
     config.gateway_only.get_or_insert(true);
+    config.portal_max_body_size
+      .get_or_insert_with(|| DEFAULT_PORTAL_MAX_BODY_SIZE.to_owned());
     crate::portal::validate_config(None, config, user).await?;
     validate_config(config, user).await
   }

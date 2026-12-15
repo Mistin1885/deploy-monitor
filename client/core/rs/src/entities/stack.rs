@@ -820,7 +820,11 @@ fn default_branch() -> String {
 
 fn default_run_build() -> bool { true }
 
-fn default_portal_max_body_size() -> String { "1g".into() }
+pub const DEFAULT_PORTAL_MAX_BODY_SIZE: &str = "1g";
+
+fn default_portal_max_body_size() -> String {
+  DEFAULT_PORTAL_MAX_BODY_SIZE.to_owned()
+}
 
 fn default_webhook_enabled() -> bool {
   false
