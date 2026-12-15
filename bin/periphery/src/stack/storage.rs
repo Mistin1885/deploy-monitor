@@ -20,6 +20,7 @@ struct Registry {
 }
 #[derive(Serialize,Deserialize,Clone)]
 struct Volume {
+    #[serde(default)] owner_group_id:String,
     id:String,name:String,source:String,kind:String,description:String,groups:Vec<String>,
     sharing:String,device:u64,created:i64,mounts:Vec<Mount>,history:Vec<Value>,size:Option<u64>,
 }
@@ -32,13 +33,17 @@ struct Mount {
 #[derive(Deserialize,Default)]
 #[serde(default)]
 struct Input {
+    owner_group_id:String,
     op:String,id:String,name:String,kind:String,source:String,location:String,description:String,groups:Vec<String>,
     sharing:String,confirmation:String,stack:String,mount:Mount,
 }
 #[derive(Deserialize)]
 struct Project {id:String,name:String,project:String,repo:String,read:bool,write:bool}
 #[derive(Deserialize)]
-struct Group {id:String,write:bool,execute:bool}
+struct Group {
+    id:String,write:bool,execute:bool,admins:bool,
+    own_read:bool,own_write:bool,own_execute:bool,
+}
 #[derive(Deserialize)]
 struct Request {input:Input,admin:bool,actor:String,projects:Vec<Project>,groups:Vec<Group>}
 #[derive(Serialize,Clone,Default)]
@@ -122,10 +127,16 @@ fn exists(v:&Volume,inv:&Inventory)->bool{if v.kind=="volume"{inv.named.contains
 impl Request {
     fn project(&self,id:&str)->Option<&Project>{self.projects.iter().find(|p|p.id==id)}
     fn allowed(&self,v:&Volume,op:&str)->bool{
-        self.admin||self.groups.iter().any(|g|v.groups.contains(&g.id)&&match op{"list"=>true,"refresh"=>g.execute,_=>g.write})
+        self.admin || self.groups.iter().any(|g| {
+            if g.id==v.owner_group_id {
+                match op {"list"=>g.own_read, "refresh"=>g.own_execute, _=>g.own_write}
+            } else {
+                v.groups.contains(&g.id) && match op {"list"=>true,"refresh"=>g.execute,_=>g.write}
+            }
+        })
     }
     fn audit(&self,v:&mut Volume,project:Option<&Project>){
-        v.history.insert(0,json!({"at":chrono::Utc::now().timestamp_millis(),"action":self.input.op,"actor":self.actor,"deployment":project.map(|p|&p.name),"repo":project.map(|p|&p.repo)}));
+        v.history.insert(0,json!({"owner_group_id":v.owner_group_id,"at":chrono::Utc::now().timestamp_millis(),"action":self.input.op,"actor":self.actor,"deployment":project.map(|p|&p.name),"repo":project.map(|p|&p.repo)}));
         v.history.truncate(100);
     }
     fn view(&self,db:&Registry,inv:&Inventory)->Value{
@@ -154,6 +165,13 @@ impl Request {
             if conflict||v.sharing=="Read only"&&active.iter().any(|l|!l.readonly){status="Conflict"}
             if !exists(v,inv){status="Missing"}
             let mut row=json!(v);
+            // Legacy volumes retain every explicit grant. Only admins see the
+            // default owner for records predating single-group ownership.
+            if v.owner_group_id.is_empty() {
+                row["owner_group_id"]=json!(self.groups.iter().find(|g|g.admins).map(|g|&g.id));
+            } else if !self.admin && !self.groups.iter().any(|g|g.id==v.owner_group_id) {
+                row["owner_group_id"]=Value::Null;
+            }
             row["mounts"]=json!(mounts);
             row["status"]=json!(status);
             row["write"]=json!(self.allowed(v,"attach"));
@@ -267,7 +285,14 @@ impl Resolve<crate::api::Args> for ManagedStorage{
             if matches!(op,"create"|"import"|"edit"){
                 ensure!(valid_name(&i.name)&&i.description.len()<=500&&matches!(i.sharing.as_str(),"Exclusive"|"Read only"|"Read / Write"),"Invalid name, description or sharing policy");
                 ensure!(!db.volumes.iter().any(|v|v.name==i.name&&(op!="edit"||v.id!=i.id)),"Name already registered");
-                ensure!(r.admin||!i.groups.is_empty()&&i.groups.iter().all(|id|r.groups.iter().any(|g|g.write&&g.id==*id))||op=="edit","Select a group with write access");
+                if !r.admin {
+                    ensure!(i.groups.is_empty(),"Only administrators can share volumes");
+                    if op=="create" {
+                        ensure!(r.groups.iter().any(|g|g.id==i.owner_group_id&&g.own_write),"Select a writable Owner Group");
+                    } else {
+                        ensure!(i.owner_group_id.is_empty(),"Only administrators can transfer ownership");
+                    }
+                }
             }
             if matches!(op,"create"|"import"){
                 ensure!(op=="create"||r.admin,"Only administrators can import");
@@ -295,7 +320,7 @@ impl Resolve<crate::api::Args> for ManagedStorage{
                     },
                     _=>bail!("Unknown storage type")
                 };
-                let mut v=Volume{id:id.clone(),name:i.name.clone(),kind:i.kind.clone(),description:i.description.clone(),source,device:dev,groups:i.groups.clone(),created:now,sharing:i.sharing.clone(),mounts:vec![],history:vec![],size:None};
+                let mut v=Volume{owner_group_id:i.owner_group_id.clone(),id:id.clone(),name:i.name.clone(),kind:i.kind.clone(),description:i.description.clone(),source,device:dev,groups:i.groups.clone(),created:now,sharing:i.sharing.clone(),mounts:vec![],history:vec![],size:None};
                 r.audit(&mut v,None);
                 db.volumes.push(v);
                 result["id"]=json!(id);
@@ -304,13 +329,16 @@ impl Resolve<crate::api::Args> for ManagedStorage{
                 let mut v=db.volumes[index].clone();
                 v.mounts.retain(|m|r.project(&m.stack).is_some());
                 let used=inv.live.iter().any(|l|matches(&v,l));
-                if matches!(op,"detach"|"unregister")||op=="edit"&&r.admin&&v.groups!=i.groups{ensure!(i.confirmation==v.name,"Type the current volume name to confirm");}
+                if matches!(op,"detach"|"unregister")||op=="edit"&&r.admin&&(v.groups!=i.groups||v.owner_group_id!=i.owner_group_id){ensure!(i.confirmation==v.name,"Type the current volume name to confirm");}
                 let mut project=None;
                 match op{
                     "edit"=>{
                         ensure!(i.sharing==v.sharing||!used&&v.mounts.is_empty(),"Detach before changing sharing");
                         v.name=i.name.clone();v.description=i.description.clone();v.sharing=i.sharing.clone();
-                        if r.admin{v.groups=i.groups.clone();}
+                        if r.admin {
+                            v.owner_group_id=i.owner_group_id.clone();
+                            v.groups=i.groups.clone();
+                        }
                     },
                     "unregister"=>{
                         ensure!(r.admin&&!used&&v.mounts.is_empty(),"Detach and remove all container references before unregistering");
@@ -434,10 +462,34 @@ mod tests{
         assert!(overlap("/data/app","/data/app/db"));assert!(!overlap("/data/app","/data/app2"));
         assert!(!valid_env("COMPOSE_FILE"));assert!(!valid_env("DATA\nDIR"));
     }
+    #[test]fn owner_scope_and_transfer(){
+        let mut v:Volume=serde_json::from_value(json!({
+            "id":"v","name":"existing","kind":"volume","source":"existing","device":0,"groups":["shared"],
+            "sharing":"Exclusive","description":"","mounts":[],"history":[],"created":0
+        })).unwrap();
+        let mut r=Request{input:Input::default(),admin:false,actor:"u".into(),projects:vec![],groups:vec![
+            Group{id:"team".into(),write:true,execute:true,admins:false,own_read:true,own_execute:false,own_write:false}
+        ]};
+        assert!(!r.allowed(&v,"list"));
+        v.owner_group_id="team".into();
+        assert!(r.allowed(&v,"list"));
+        assert!(!r.allowed(&v,"refresh"));
+        assert!(!r.allowed(&v,"attach"));
+        r.groups[0].own_write=true;
+        assert!(r.allowed(&v,"attach"));
+        v.owner_group_id="other".into();
+        assert!(!r.allowed(&v,"list"));
+        assert!(!r.allowed(&v,"edit"));
+        r.groups[0].id="shared".into();
+        assert!(r.allowed(&v,"list"));
+        r.groups.clear();
+        r.admin=true;
+        assert!(r.allowed(&v,"edit"));
+    }
     #[test]fn managed(){
         let m=Mount{stack:"a".into(),service:"db".into(),target:"/db".into(),app_env:"DB_DIR".into(),..Default::default()};
         let mut db=Registry::default();
-        db.volumes.push(Volume{id:"abc".into(),name:"pg".into(),kind:"bind".into(),source:"/data/pg".into(),device:0,sharing:"Exclusive".into(),description:String::new(),groups:vec![],mounts:vec![m],history:vec![],created:0,size:None});
+        db.volumes.push(Volume{owner_group_id:"team".into(),id:"abc".into(),name:"pg".into(),kind:"bind".into(),source:"/data/pg".into(),device:0,sharing:"Exclusive".into(),description:String::new(),groups:vec![],mounts:vec![m],history:vec![],created:0,size:None});
         let mut doc=json!({"services":{"db":{"image":"db"}}});
         rewrite(&db,"a",&mut doc,false).unwrap();
         assert_eq!(doc["services"]["db"]["environment"]["DB_DIR"],"/db");

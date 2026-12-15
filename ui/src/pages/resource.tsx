@@ -1,4 +1,4 @@
-import { ResourceGroupAccess } from "@/components/permissions/group-access";
+import { DeploymentOwner, ResourceGroupAccess } from "@/components/permissions/group-access";
 import ExportToml from "@/components/export-toml";
 import ResourceUpdates from "@/components/updates/resource";
 import {
@@ -133,6 +133,7 @@ function ResourceHeader({ type, id }: { type: UsableResource; id: string }) {
     <Stack justify="space-between">
       <Stack gap="md" pb="md" className="bordered-light" bdrs="md">
         <RC.ResourcePageHeader id={id} />
+        {type==="Stack" && resource && <DeploymentOwner key={id} id={id} name={resource.name} />}
         {infoEntries.length > 0 && (
           <DividedChildren px="md">
             {infoEntries.map(([key, Info]) => (

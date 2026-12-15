@@ -117,3 +117,16 @@ Operators become Containers Maintainers because they previously could destroy/pr
 Subsequent resource changes do not expand page grants automatically. An explicit
 empty map is preserved. Sidebar/routes refresh access every 15 seconds; active
 terminal connections recheck authority every five seconds and disconnect on revoke.
+
+## Volume ownership
+
+With group access active, a newly registered volume has one Owner Group. Members
+must have both Volumes page access and the corresponding owned-resource role in
+that group. A maintainer needs Write on both to create for the group. Server
+Attach and Deployment Write checks still apply. Only administrators can change
+ownership and explicit shares. The latter use the shared group's Volumes page
+level. Existing records without an owner default to Admins and retain their
+previous explicit group grants. A transfer changes no files or mounts.
+
+In a deployment's header use Owner Group → Change and confirm its name. This
+does not transfer its volumes, revoke separate shares or redeploy containers.

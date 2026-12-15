@@ -73,12 +73,21 @@ def verify_portal(config, port, auth, request, expect):
     badge=config['services']['core']['environment'].get('DEPLOY_MONITOR_VERSION','').strip().lstrip('vV')
     if badge and len(badge)<=48 and all(c.isascii() and (c.isalnum() or c in '.+-_') for c in badge):
         expect('Core display version matches environment',api('/read/GetCoreInfo',{}).get('display_version')==badge,True)
-    created=[]; mock=None; directory=None; volume=None
+    created=[]; mock=None; directory=None; volume=None; test_group=None
     try:
         compose={'services':{'web':{'image':image,'entrypoint':['python','-m','http.server','8080'],'ports':['0:8080'],'healthcheck':{'disable':True}}}}
         ep={'endpoint_id':'','name':'Probe','service':'web','target_port':8080,'scheme':'http','subdomain':'probe-'+suffix,'access_mode':'private','primary':True}
         resource=api('/write/CreateStack',{'name':name,**ownership,'config':{'server_id':target['id'],'file_contents':json.dumps(compose),'run_build':False,'auto_pull':False,'send_alerts':False,'portal_endpoints':[ep],'hub_notify_services':['web']}})
         id=rid(resource);created.append(id)
+        if ownership:
+            # No members or Everyone grant. Never transfer a real workload.
+            test_group=rid(api('/write/CreateUserGroup',{'name':'cicd-owners-'+suffix}))
+            transfer=dict(target=dict(type='Stack',id=id),permission=dict(level='None',specific=[]),owner=True,group_id=test_group)
+            expect('Wrong deployment confirmation rejected',request('/access/grant',port,dict(transfer,confirmation='wrong'),auth)[0]!=200,True)
+            for group_id in (test_group,ownership['owner_group_id']):
+                api('/access/grant',dict(transfer,confirmation=name,group_id=group_id))
+                current=api('/access/resource',dict(target=transfer['target']))
+                expect('Deployment owner changed',current['owner_group_id']==group_id,True)
         expect('New deployment defaults gateway-only',resource['config']['gateway_only'],True)
         expect('New deployment defaults portal visibility',resource['config']['portal_enabled'],True)
         expect('New deployment defaults the gateway upload limit', resource['config']['portal_max_body_size'], '1g')
@@ -101,7 +110,18 @@ def verify_portal(config, port, auth, request, expect):
             directory=Path(tempfile.mkdtemp(prefix='dm-probe-',dir='/data'))
             (directory/'sentinel').write_text(suffix)
             os.chmod(directory,0o755)
-            volume=storage('import',name=name,source=str(directory),sharing='Exclusive',kind='bind')['id']
+            volume=storage('import',name=name,source=str(directory),sharing='Exclusive',kind='bind',**ownership)['id']
+            if ownership:
+                registered=next(v for v in storage('list')['rows'] if v['id']==volume)
+                expect('Volume owner matches selection',registered['owner_group_id']==ownership['owner_group_id'],True)
+                invalid=dict(op='edit',id=volume,server=target['id'],name=name,sharing='Exclusive',owner_group_id='invalid',confirmation=name)
+                expect('Unknown volume owner rejected',request('/access/storage',port,invalid,auth)[0]!=200,True)
+                edit=dict(op='edit',id=volume,server=target['id'],name=name,sharing='Exclusive',owner_group_id=test_group)
+                expect('Volume transfer requires confirmation',request('/access/storage',port,edit,auth)[0]!=200,True)
+                for group_id in (test_group,ownership['owner_group_id']):
+                    storage('edit',id=volume,name=name,sharing='Exclusive',owner_group_id=group_id,confirmation=name)
+                    actual=next(v for v in storage('list')['rows'] if v['id']==volume)
+                    expect('Volume owner changed',actual['owner_group_id']==group_id,True)
             mapping=dict(service='web',target='/probe-storage',app_env='PROBE_DIR')
             storage('attach',stack=id,id=volume,mount=mapping)
             expect('Saved mount awaits deploy',storage('check',stack=id)['pending'],True)
@@ -180,6 +200,9 @@ def verify_portal(config, port, auth, request, expect):
                 except RuntimeError as error: cleanup_errors.append(str(error))
         if volume:
             try: storage('unregister',id=volume,confirmation=name)
+            except RuntimeError as error: cleanup_errors.append(str(error))
+        if test_group:
+            try: api('/write/DeleteUserGroup',{'id':test_group})
             except RuntimeError as error: cleanup_errors.append(str(error))
         if directory and not cleanup_errors:
             (directory/'sentinel').unlink(missing_ok=True)

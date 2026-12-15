@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, SimpleGrid, MultiSelect, Select, Stack, Table, Text, TextInput } from '@mantine/core';
+import { Group, Modal, Alert, Button, SimpleGrid, MultiSelect, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { Section } from 'mogh_ui';
 import { notifications } from '@mantine/notifications';
 import { Types } from 'komodo_client';
@@ -56,6 +56,43 @@ export function EffectiveAccess({userId}:{userId:string}) {
  <Table.ScrollContainer minWidth={650}><Table><Table.Thead><Table.Tr>{['Resource','Role','Additional permissions','Granted by'].map(s=><Table.Th key={s}>{s}</Table.Th>)}</Table.Tr></Table.Thead><Table.Tbody>{query.data?.resources.map((r:any)=><Table.Tr key={r.target.id}><Table.Td>{r.name}</Table.Td><Table.Td>{roleOptions.find(p=>p.value===r.permission.level)?.label}</Table.Td><Table.Td>{r.permission.specific.join(', ')||'—'}</Table.Td><Table.Td>{r.sources.join(', ')}</Table.Td></Table.Tr>)}</Table.Tbody></Table></Table.ScrollContainer>
  {!query.isPending&&!query.data?.resources.length&&<Text>No resource access granted.</Text>}</Stack></Section>;
 }
+export function DeploymentOwner({id,name}:{id:string;name:string}) {
+ const active=useAccess().data?.active;
+ const admin=useUser().data?.admin;
+ const {data,error}=useQuery({queryKey:['resource-access','Stack',id],queryFn:()=>access('resource',{target:{type:'Stack',id}}),enabled:!!active});
+ const [opened,setOpened]=useState(false);
+ const [next,select]=useState<string|null>(null);
+ const [confirmation,confirm]=useState('');
+ const {save,busy}=useSave();
+ if(!active)return null;
+ if(error)return <Text px="md" size="sm" c="red">Unable to load Owner Group</Text>;
+ if(!data)return null;
+ const groups:Types.UserGroup[]=data.groups;
+ const owner=groups.find(g=>g._id?.$oid===data.owner_group_id);
+ const choices=groups.filter(g=>g._id?.$oid!==data.owner_group_id).map(g=>({value:g._id!.$oid,label:g.name}));
+ const ready=choices.some(g=>g.value===next)&&confirmation===name;
+ return <Group px="md" gap="xs">
+  <Text size="sm">Owner Group</Text><Text size="sm" fw={500}>{owner?.name??'Restricted group'}</Text>
+  {admin&&data.can_manage&&<>
+    <Button variant="subtle" size="compact-xs" aria-label="Change Owner Group" onClick={()=>{select(null);confirm('');setOpened(true)}}>Change</Button>
+    <Modal opened={opened} onClose={()=>!busy&&setOpened(false)} title="Change Owner Group" centered>
+      <Stack>
+        <Text>{name} · {owner?.name??'Restricted group'}</Text>
+        <Select label="New Owner Group" placeholder="Select a group" searchable required data={choices} value={next} onChange={v=>{select(v);confirm('')}} nothingFoundMessage="No other groups available"/>
+        <Text size="sm">Members of the previous group may lose access. Explicit shares and volume ownership stay unchanged. This does not restart the deployment.</Text>
+        <TextInput label={`Type ${name} to confirm`} value={confirmation} onChange={e=>confirm(e.currentTarget.value)}/>
+        <Group justify="flex-end">
+          <Button variant="default" disabled={busy} onClick={()=>setOpened(false)}>Cancel</Button>
+          <Button loading={busy} disabled={!ready} onClick={async()=>{
+            if(ready&&await save('grant',{target:{type:'Stack',id},group_id:next,owner:true,permission:{level:'None',specific:[]},confirmation}))setOpened(false);
+          }}>Change Owner Group</Button>
+        </Group>
+      </Stack>
+    </Modal>
+  </>}
+ </Group>;
+}
+
 export function ResourceGroupAccess({type,id,name}:{type:Types.ResourceTarget['type'];id:string;name:string}) {
  const status=useAccess().data;const user=useUser().data;
  const query=useQuery({queryKey:['resource-access',type,id],queryFn:()=>access('resource',{target:{type,id}}),enabled:!!status?.active});
@@ -67,7 +104,7 @@ export function ResourceGroupAccess({type,id,name}:{type:Types.ResourceTarget['t
  <Text>Owner Group: {owner?.name??'Restricted group'} · Your role: {roleOptions.find(p=>p.value===data?.effective.level)?.label??'—'}</Text>
  <Table.ScrollContainer minWidth={450}><Table><Table.Thead><Table.Tr><Table.Th>Shared group</Table.Th><Table.Th>Role</Table.Th><Table.Th>Additional permissions</Table.Th></Table.Tr></Table.Thead><Table.Tbody>{data?.grants.filter((g:any)=>g.level!=='None'||g.specific.length).map((g:any)=><Table.Tr key={g.user_target.id}><Table.Td>{groups.find(x=>x._id?.$oid===g.user_target.id)?.name??'Restricted group'}</Table.Td><Table.Td>{roleOptions.find(p=>p.value===g.level)?.label}</Table.Td><Table.Td>{g.specific.join(', ')||'—'}</Table.Td></Table.Tr>)}</Table.Tbody></Table></Table.ScrollContainer>
  {data?.can_manage&&<>
-  {user?.admin&&<Select label="Change" data={[{value:'grant',label:'Grant or update shared access'},{value:'owner',label:'Transfer ownership'}]} value={mode} onChange={v=>v&&setMode(v)}/>}
+  {type!=="Stack"&&user?.admin&&<Select label="Change" data={[{value:'grant',label:'Grant or update shared access'},{value:'owner',label:'Transfer ownership'}]} value={mode} onChange={v=>v&&setMode(v)}/>}
   <Select label="Group" searchable data={groups.filter(g=>mode==='owner'||g.system!=='admins').map(g=>({value:g._id!.$oid,label:g.name}))} value={groupId} onChange={value=>{setGroupId(value);const grant=data.grants.find((g:any)=>g.user_target.id===value);setLevel(grant?.level??'Read');setSpecific(grant?.specific??[]);}}/>
   {mode==='grant'&&<SimpleGrid cols={{base:1,sm:2}}><Select label="Role" data={roleOptions} value={level} onChange={v=>v&&setLevel(v)}/><MultiSelect label="Additional permissions" data={extraOptions} value={specific} onChange={setSpecific}/></SimpleGrid>}
   <Text size="sm">No role with no additional permissions removes this grant. Other group grants continue to apply.</Text>
@@ -87,7 +124,7 @@ export function PageAccessPolicy({group}:{group:Types.UserGroup}) {
   <Text>These levels limit feature access. Members must also have permission on each target resource. No access hides the navigation entry and blocks direct access. Permissions from multiple groups are combined.</Text>
   {(['Dashboard','Containers','Terminals','Volumes'] as const).map(page=><SimpleGrid key={page} cols={{base:1,sm:2}}>
    <Select label={page} disabled={protectedGroup} data={roleOptions.filter(o=>page!=='Dashboard'||['None','Read'].includes(o.value)).map(o=>o.value==='None'?{...o,label:'No access'}:o)} value={pages[page]??'None'} onChange={level=>level&&setPages({...pages,[page]:level})}/>
-   <Text size="sm" pt={{base:0,sm:27}}>{page==='Dashboard'?'Viewer: view summaries and charts for authorized resources.':page==='Volumes'?'Viewer: inspect group volumes. Operator: refresh usage. Maintainer: create and attach with deployment write access.':page==='Containers'?'Viewer: view containers. Operator: start, stop, restart or pause. Maintainer: also destroy and prune.':'Viewer: list sessions only. Operator: create and connect. Maintainer: also recreate and delete sessions.'}</Text>
+   <Text size="sm" pt={{base:0,sm:27}}>{page==='Dashboard'?'Viewer: view summaries and charts for authorized resources.':page==='Volumes'?'Owned volumes also require the corresponding role on owned resources. Maintainers can attach with deployment write access.':page==='Containers'?'Viewer: view containers. Operator: start, stop, restart or pause. Maintainer: also destroy and prune.':'Viewer: list sessions only. Operator: create and connect. Maintainer: also recreate and delete sessions.'}</Text>
   </SimpleGrid>)}
   {!protectedGroup&&<><TextInput label={`Type ${group.name} to save page access`} value={confirmation} onChange={e=>setConfirmation(e.currentTarget.value)}/><Button loading={busy} disabled={confirmation!==group.name} onClick={async()=>{if(await save('pages',{id:group._id?.$oid,pages,confirmation}))setConfirmation('');}}>Save page access</Button></>}
  </Stack></Section>;

@@ -1,14 +1,15 @@
 import { useNavigationAccess } from "@/components/permissions/navigation-access";
 import { ICONS } from "@/lib/icons";
 import { usableResourcePath } from "@/lib/utils";
-import { SIDEBAR_RESOURCES } from "@/resources";
 import { Button, Divider, ScrollArea, Stack, Text } from "@mantine/core";
 import { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 
+const navigationOrder = ["Server", "Stack", "Volume", "Procedure", "Action"] as const;
+
 const Sidebar = ({ close }: { close: () => void }) => {
   const access = useNavigationAccess();
-  const visibleResources = SIDEBAR_RESOURCES.filter(type => access.visible(`/${usableResourcePath(type)}`));
+  const visibleResources = navigationOrder.filter(type => access.visible(type === "Volume" ? "/volumes" : `/${usableResourcePath(type)}`));
   const location = useLocation().pathname;
   const linkProps = { location, close };
   return (
@@ -41,7 +42,7 @@ const Sidebar = ({ close }: { close: () => void }) => {
           />
           )}
 
-          {(visibleResources.length > 0 || access.visible("/volumes")) && (
+          {visibleResources.length > 0 && (
           <Divider
             label={
               <Text opacity={0.7} size="sm">
@@ -52,7 +53,6 @@ const Sidebar = ({ close }: { close: () => void }) => {
           />
           )}
 
-          {access.visible("/volumes") && <SidebarLink label="Volumes" icon={<ICONS.Volume size="1rem" />} to="/volumes" {...linkProps} />}
           {visibleResources.map((type) => {
             const Icon = ICONS[type];
             return (
@@ -60,7 +60,7 @@ const Sidebar = ({ close }: { close: () => void }) => {
                 key={type}
                 label={type === "Stack" ? "Deployments" : type + "s"}
                 icon={<Icon size="1rem" />}
-                to={`/${usableResourcePath(type)}`}
+                to={type === "Volume" ? "/volumes" : `/${usableResourcePath(type)}`}
                 {...linkProps}
               />
             );

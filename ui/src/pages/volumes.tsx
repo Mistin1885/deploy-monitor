@@ -33,10 +33,11 @@ import ResourceLink from "@/resources/link";
 
 type Item = { name: string; id: string };
 type Meta = {
+  active: boolean;
   admin: boolean;
   write: boolean;
   servers: (Item & { attach: boolean })[];
-  groups: (Item & { write: boolean })[];
+  groups: (Item & { write: boolean; own_write: boolean; admins: boolean })[];
 };
 type Mapping = {
   stack: string;
@@ -58,6 +59,7 @@ type Volume = Item & {
   referenced: boolean;
   size?: number;
   groups?: string[];
+  owner_group_id?: string;
   created: number;
   write: boolean;
   execute: boolean;
@@ -260,6 +262,10 @@ function Manager({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [notice, notify] = useState("");
+  const owners = meta.groups.filter((g) => meta.admin || g.own_write);
+  const ownerName = (v: Volume) =>
+    meta.groups.find((g) => g.id === v.owner_group_id)?.name ??
+    (meta.active ? "Restricted group" : "Admins");
   const blank = {
     id: "",
     name: "",
@@ -267,10 +273,14 @@ function Manager({
     kind: "bind",
     source: "",
     location: "Default Storage",
-    groups: meta.groups
-      .filter((g) => g.write)
-      .slice(0, 1)
-      .map((g) => g.id),
+    owner_group_id: meta.active
+      ? ((meta.admin
+          ? owners.find((g) => g.admins)?.id
+          : owners.length === 1
+            ? owners[0].id
+            : "") ?? "")
+      : "",
+    groups: [] as string[],
     sharing: "Exclusive",
     confirmation: "",
     stack,
@@ -329,7 +339,13 @@ function Manager({
       (!stack || v.mounts.some((x) => x.mapping.stack === stack)) &&
       (!type || v.kind === type) &&
       (!status || v.status === status) &&
-      [v.name, v.path, v.description, ...v.mounts.map((x) => x.name)]
+      [
+        v.name,
+        ownerName(v),
+        v.path,
+        v.description,
+        ...v.mounts.map((x) => x.name),
+      ]
         .join(" ")
         .toLowerCase()
         .includes(search.toLowerCase()),
@@ -346,7 +362,9 @@ function Manager({
             name: v.name,
             description: v.description,
             kind: v.kind,
-            groups: v.groups ?? [],
+            owner_group_id:
+              meta.admin && meta.active ? (v.owner_group_id ?? "") : "",
+            groups: (v.groups ?? []).filter((id) => id !== v.owner_group_id),
             sharing: v.sharing,
           }
         : {
@@ -537,15 +555,21 @@ function Manager({
           </Group>
         )}
       </Group>
-      <Table.ScrollContainer minWidth={765}>
+      <Table.ScrollContainer minWidth={885}>
         <Table verticalSpacing="sm">
           <Table.Thead>
             <Table.Tr>
-              {["Name", "Type", "Size", "Deployments", "Status", "Actions"].map(
-                (h) => (
-                  <Table.Th key={h}>{h}</Table.Th>
-                ),
-              )}
+              {[
+                "Name",
+                "Owner Group",
+                "Type",
+                "Size",
+                "Deployments",
+                "Status",
+                "Actions",
+              ].map((h) => (
+                <Table.Th key={h}>{h}</Table.Th>
+              ))}
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -583,6 +607,7 @@ function Manager({
                         </Text>
                       </Group>
                     </Table.Td>
+                    <Table.Td>{ownerName(v)}</Table.Td>
                     <Table.Td>
                       {v.kind === "bind" ? "Directory" : "Docker Volume"}
                     </Table.Td>
@@ -656,7 +681,7 @@ function Manager({
                   </Table.Tr>
                   {show && (
                     <Table.Tr>
-                      <Table.Td colSpan={6}>
+                      <Table.Td colSpan={7}>
                         <Stack gap="xs" pl="sm">
                           <Group>
                             <Text fw={500}>{v.name}</Text>
@@ -709,7 +734,7 @@ function Manager({
                           ))}
                           <Text size="sm">
                             Created {new Date(v.created).toLocaleString()}{" "}
-                            {v.groups?.length ? " · " : ""}
+                            {v.groups?.length ? " · Shared with " : ""}
                             {v.groups
                               ?.map(
                                 (id) =>
@@ -851,14 +876,44 @@ function Manager({
                   set({ ...form, description: e.currentTarget.value })
                 }
               />
-              {(meta.admin || op !== "edit") && (
+              {meta.active && (meta.admin || op !== "edit") && (
+                <Select
+                  label="Owner Group"
+                  required
+                  searchable
+                  allowDeselect={false}
+                  data={options(owners)}
+                  placeholder="Select a group"
+                  value={form.owner_group_id || null}
+                  onChange={(id) =>
+                    id &&
+                    set({
+                      ...form,
+                      owner_group_id: id,
+                      groups: form.groups.filter((g) => g !== id),
+                      confirmation: "",
+                    })
+                  }
+                  description={
+                    op === "edit"
+                      ? "Changing ownership keeps existing mounts and explicit shares."
+                      : undefined
+                  }
+                />
+              )}
+              {meta.active && meta.admin && (
                 <MultiSelect
-                  label="Groups"
+                  label="Shared groups"
+                  placeholder="Optional"
                   data={options(
-                    meta.groups.filter((g) => g.write || meta.admin),
+                    meta.groups.filter(
+                      (g) => !g.admins && g.id !== form.owner_group_id,
+                    ),
                   )}
                   value={form.groups}
-                  onChange={(groups) => set({ ...form, groups })}
+                  onChange={(groups) =>
+                    set({ ...form, groups, confirmation: "" })
+                  }
                 />
               )}
               <Select
@@ -1034,6 +1089,11 @@ function Manager({
               <Button
                 loading={busy}
                 disabled={
+                  (meta.active &&
+                    (op === "create" ||
+                      op === "import" ||
+                      (op === "edit" && meta.admin)) &&
+                    !owners.some((g) => g.id === form.owner_group_id)) ||
                   (needsName && form.confirmation !== selected?.name) ||
                   (op === "attach" &&
                     (!selected || !form.stack || !m.service || !m.target))

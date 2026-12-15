@@ -14,11 +14,36 @@ pub async fn endpoint(Extension(user):Extension<User>, Json(input):Json<Value>) 
 async fn dispatch(user:User, input:Value)->anyhow::Result<Value>{
     let user=crate::access::project_user(user).await?;
     let op=input["op"].as_str().context("Missing operation")?;
+    let _guard=if matches!(op,"create"|"import"|"edit") {
+        Some(crate::access::MUTATION.lock().await)
+    } else { None };
     let groups=if user.admin {find_collect(&db_client().user_groups,None,None).await?} else {get_user_user_groups(&user.id).await?};
     let grants=groups.iter().filter_map(|g|{
         let level=g.pages.get("Volumes").copied().unwrap_or_default();
-        (user.admin || crate::access::active() && level>=Level::Read).then(||json!({"id":g.id,"name":g.name,"write":level>=Level::Write,"execute":level>=Level::Execute}))
+        let owned=std::cmp::min(level,g.owned.level);
+        (user.admin || crate::access::active() && level>=Level::Read).then(||json!({
+            "id":g.id,"name":g.name,"write":level>=Level::Write,"execute":level>=Level::Execute,
+            "admins":g.system=="admins","own_read":owned>=Level::Read,
+            "own_write":owned>=Level::Write,"own_execute":owned>=Level::Execute
+        }))
     }).collect::<Vec<_>>();
+    let active=crate::access::active();
+    if matches!(op,"create"|"import"|"edit") {
+        let owner=input["owner_group_id"].as_str().unwrap_or_default();
+        if active && (op!="edit" || user.admin) {
+            if !grants.iter().any(|g|g["id"]==owner && (user.admin || g["own_write"]==true)) {
+                bail!("Select an eligible Owner Group");
+            }
+        } else if !owner.is_empty() {
+            bail!("Only administrators can transfer volume ownership with group access active");
+        }
+        if let Some(shared)=input["groups"].as_array() {
+            if !shared.is_empty() && (!active || !user.admin) {bail!("Only administrators can share volumes")}
+            if shared.iter().any(|id|id==owner || !grants.iter().any(|g|&g["id"]==id)) {
+                bail!("Invalid shared group or duplicate owner");
+            }
+        }
+    }
     let can_write=user.admin || grants.iter().any(|g|g["write"]==true);
     let check=op=="check";
     if !check && !user.admin && grants.is_empty(){bail!("Volume access required")}
@@ -35,7 +60,7 @@ async fn dispatch(user:User, input:Value)->anyhow::Result<Value>{
             selected=Some(s);
         }
     }
-    if op=="servers" {return Ok(json!({"servers":servers,"admin":user.admin,"groups":grants,"write":can_write}))}
+    if op=="servers" {return Ok(json!({"active":active,"servers":servers,"admin":user.admin,"groups":grants,"write":can_write}))}
     let server=selected.context("Server unavailable")?;
     let mut projects=vec![];
     let mut authorized=false;
