@@ -30,6 +30,7 @@ class VerifyAccessTests(unittest.TestCase):
             return {
                 '/read/ListStacks': (403, {}),
                 '/access/targets': (200, [{'id': 'local', 'name': 'Local'}]),
+                '/access/storage': (200, {'servers': [{'id': 'local'}], 'rows': []}),
                 '/read/GetServerState': (200, {'status': 'Ok'}),
                 '/access/status': (200, access),
             }[path]

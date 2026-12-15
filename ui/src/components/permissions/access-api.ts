@@ -16,9 +16,9 @@ function normalize(value: any): any {
  return value;
 }
 
-export type AccessPage = 'Dashboard' | 'Containers' | 'Terminals';
+export type AccessPage = 'Dashboard' | 'Containers' | 'Terminals' | 'Volumes';
 export function usePageAccess(page: AccessPage) {
  const {data:status}=useAccess();
- const level = status?.active === false ? 'Write' : status?.page_access?.[page] ?? 'None';
+ const level = status?.active === false && page !== 'Volumes' ? 'Write' : status?.page_access?.[page] ?? 'None';
  return {ready:!!status,level,canRead:level!=='None',canExecute:level==='Execute'||level==='Write',canWrite:level==='Write'};
 }

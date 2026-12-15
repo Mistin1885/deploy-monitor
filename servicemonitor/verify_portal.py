@@ -62,7 +62,18 @@ def verify_portal(config, port, auth, request, expect):
         ownership['owner_group_id']=rid(owner)
     suffix=str(time.time_ns()); name='cicd-portal-'+suffix
     image=config['services']['assistant']['image']
-    created=[]; mock=None
+    # Exercise managed storage only on a new temporary directory and a probe stack.
+    # Never import, change or remove an existing workload's files.
+    import os, tempfile
+    from pathlib import Path
+    def storage(op, **fields):
+        return api('/access/storage',dict(op=op,server=target['id'],**fields))
+    expect('Admin can list volume targets',any(s['id']==target['id'] for s in storage('servers')['servers']),True)
+    expect('Volume registry available',isinstance(storage('list')['rows'],list),True)
+    badge=config['services']['core']['environment'].get('DEPLOY_MONITOR_VERSION','').strip().lstrip('vV')
+    if badge and len(badge)<=48 and all(c.isascii() and (c.isalnum() or c in '.+-_') for c in badge):
+        expect('Core display version matches environment',api('/read/GetCoreInfo',{}).get('display_version')==badge,True)
+    created=[]; mock=None; directory=None; volume=None
     try:
         compose={'services':{'web':{'image':image,'entrypoint':['python','-m','http.server','8080'],'ports':['0:8080'],'healthcheck':{'disable':True}}}}
         ep={'endpoint_id':'','name':'Probe','service':'web','target_port':8080,'scheme':'http','subdomain':'probe-'+suffix,'access_mode':'private','primary':True}
@@ -85,6 +96,17 @@ def verify_portal(config, port, auth, request, expect):
         expect('Catalog includes the default gateway upload limit', portal_entry['portal_max_body_size'], '1g')
         status,_=request('/write/CreateStack',port,{'name':name+'-duplicate',**ownership,'config':{'portal_endpoints':[ep]}},auth)
         expect('Duplicate subdomain rejected',status!=200,True)
+        expect('New probe has no persistent mounts',storage('check',stack=id)['mounts'],[])
+        if os.access('/data',os.W_OK):
+            directory=Path(tempfile.mkdtemp(prefix='dm-probe-',dir='/data'))
+            (directory/'sentinel').write_text(suffix)
+            os.chmod(directory,0o755)
+            volume=storage('import',name=name,source=str(directory),sharing='Exclusive',kind='bind')['id']
+            mapping=dict(service='web',target='/probe-storage',app_env='PROBE_DIR')
+            storage('attach',stack=id,id=volume,mount=mapping)
+            expect('Saved mount awaits deploy',storage('check',stack=id)['pending'],True)
+        else:
+            print('SKIP: no writable /data for disposable mount probe')
         job('DeployStack',id)
         # Startup completed before the temporary receiver is created.
         deadline=time.monotonic()+40
@@ -96,6 +118,11 @@ def verify_portal(config, port, auth, request, expect):
             time.sleep(1)
         if not container: raise RuntimeError('Probe container not observed')
         cid=container['id']
+        if volume:
+            expect('Managed mount active',not storage('check',stack=id)['pending'],True)
+            expect('In-use registry state',next(v for v in storage('list')['rows'] if v['id']==volume)['status'],'In Use')
+            expect('Container can read original file via path variable',docker(['exec',cid,'python','-c',"import os,pathlib; print((pathlib.Path(os.environ['PROBE_DIR'])/'sentinel').read_text())"])==suffix,True)
+            expect('In-use unregister rejected',request('/access/storage',port,dict(op='unregister',server=target['id'],id=volume,confirmation=name),auth)[0]!=200,True)
         details=json.loads(docker(['inspect',cid]))[0]
         bindings=details['NetworkSettings']['Ports']['8080/tcp']
         expect('All actual website bindings are loopback',all(p['HostIp']=='127.0.0.1' for p in bindings),True)
@@ -124,6 +151,19 @@ def verify_portal(config, port, auth, request, expect):
         expect('Down keeps endpoint identity',stopped['endpoints'][0]['endpoint_id'],saved['endpoint_id'])
         expect('Down never advertises an active upstream',stopped['endpoints'][0]['upstream_url'],None)
         api('/write/DeleteStack',{'id':id});created.remove(id)
+        if volume:
+            expect('Deleting deployment releases the retained volume',next(v for v in storage('list')['rows'] if v['id']==volume)['status'],'Available')
+            expect('Retained data unchanged',(directory/'sentinel').read_text()==suffix,True)
+            new_stack=api('/write/CreateStack',{'name':name+'-reattach',**ownership,'config':{'server_id':target['id'],'file_contents':json.dumps(compose),'run_build':False,'auto_pull':False,'send_alerts':False}})
+            second=rid(new_stack)
+            created.append(second)
+            storage('attach',stack=second,id=volume,mount=mapping)
+            job('DeployStack',second)
+            second_cid=docker(['ps','-q','--filter','label=com.docker.compose.project='+name+'-reattach','--filter','label=com.docker.compose.service=web'])
+            expect('Reattached deployment reads the original sentinel',docker(['exec',second_cid,'python','-c',"import os,pathlib; print((pathlib.Path(os.environ['PROBE_DIR'])/'sentinel').read_text())"])==suffix,True)
+            job('DestroyStack',second)
+            api('/write/DeleteStack',{'id':second})
+            created.remove(second)
         expect('Delete removes catalog entry',any(v['deployment_id']==id for v in catalog()),False)
     finally:
         import sys
@@ -138,6 +178,12 @@ def verify_portal(config, port, auth, request, expect):
             finally:
                 try: api('/write/DeleteStack',{'id':id})
                 except RuntimeError as error: cleanup_errors.append(str(error))
+        if volume:
+            try: storage('unregister',id=volume,confirmation=name)
+            except RuntimeError as error: cleanup_errors.append(str(error))
+        if directory and not cleanup_errors:
+            (directory/'sentinel').unlink(missing_ok=True)
+            directory.rmdir()
         if cleanup_errors:
             print('Portal cleanup details: '+'; '.join(cleanup_errors))
             if not already_failed: raise RuntimeError('Portal probe cleanup failed')

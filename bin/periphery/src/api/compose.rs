@@ -454,6 +454,7 @@ impl Resolve<crate::api::Args> for ComposeUp {
     } = self;
 
     let mut res = DeployStackResponse::default();
+    let _storage = crate::stack::storage::prepare(&mut stack).await?;
     if let Some(version) = release_version {
       if !services.is_empty() { anyhow::bail!("History deploy requires the complete deployment"); }
       let (release, history, restored_services, deployed) = crate::stack::releases::restore(&stack, &version).await?;
@@ -635,7 +636,7 @@ impl Resolve<crate::api::Args> for ComposeUp {
             file_args = escape(path.to_string_lossy()).to_string();
           }
           Err(error) => {
-            res.logs.push(Log::error("Port mappings", error.to_string()));
+            res.logs.push(Log::error("Port and volume mappings", error.to_string()));
             return Ok(res);
           }
         }
@@ -939,6 +940,7 @@ impl Resolve<crate::api::Args> for ComposeRun {
     replacers.extend(interpolator.secret_replacers);
     replacers.extend(crate::stack::redact::environment_replacers(&stack.config.env_vars()?));
 
+    let _storage = crate::stack::storage::prepare(&mut stack).await?;
     let mut res = ComposeRunResponse::default();
     let (run_directory, env_file_path) = match write_stack(
       &stack,

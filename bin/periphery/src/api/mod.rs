@@ -129,6 +129,7 @@ pub enum PeripheryRequest {
 
   // Volume (Read)
   InspectVolume(InspectVolume),
+  ManagedStorage(ManagedStorage),
 
   // Volume (Write)
   DeleteVolume(DeleteVolume),
@@ -259,7 +260,7 @@ impl Resolve<Args> for PruneSystem {
     )
   )]
   async fn resolve(self, args: &Args) -> anyhow::Result<Log> {
-    let command = String::from("docker system prune -a -f --volumes");
+    let command = String::from("docker system prune -a -f");
     Ok(
       run_komodo_standard_command(
         "Prune System",

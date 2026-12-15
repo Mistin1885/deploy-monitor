@@ -24,6 +24,7 @@ pub mod write;
 pub mod managed;
 pub mod releases;
 pub mod ports;
+pub mod storage;
 pub mod network;
 pub mod redact;
 

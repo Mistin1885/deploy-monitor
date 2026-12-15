@@ -16,9 +16,9 @@ pub async fn init() -> anyhow::Result<()> {
     ACTIVE.store(active, Ordering::Release); Ok(())
 }
 
-pub const PAGE_NAMES: [&str; 3] = ["Dashboard", "Containers", "Terminals"];
+pub const PAGE_NAMES: [&str; 4] = ["Dashboard", "Containers", "Terminals", "Volumes"];
 pub fn admin_pages() -> indexmap::IndexMap<String, PermissionLevel> {
-    [("Dashboard".into(),PermissionLevel::Read),("Containers".into(),PermissionLevel::Write),("Terminals".into(),PermissionLevel::Write)].into_iter().collect()
+    [("Dashboard".into(),PermissionLevel::Read),("Volumes".into(),PermissionLevel::Write),("Containers".into(),PermissionLevel::Write),("Terminals".into(),PermissionLevel::Write)].into_iter().collect()
 }
 pub fn page_access(groups: &[UserGroup]) -> indexmap::IndexMap<String, PermissionLevel> {
     PAGE_NAMES.into_iter().map(|page| (page.into(), groups.iter().filter_map(|g|g.pages.get(page).copied()).max().unwrap_or_default())).collect()

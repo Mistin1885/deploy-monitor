@@ -1,3 +1,6 @@
+import {StorageWarning} from "./volume-check";
+import {DeploymentVolumes} from "@/pages/volumes";
+import {usePageAccess} from "@/components/permissions/access-api";
 import { useLocalStorage } from "@mantine/hooks";
 import { useStack } from ".";
 import { usePermissions, useRead } from "@/lib/hooks";
@@ -16,13 +19,14 @@ import StackLog from "./log";
 import TerminalSection from "@/components/terminal/section";
 import DeploymentProgress from "./progress";
 
-type StackTabsView = "Config" | "Info" | "Services" | "Log" | "Terminals" | "History";
+type StackTabsView = "Volumes" | "Config" | "Info" | "Services" | "Log" | "Terminals" | "History";
 
 export default function StackTabs({ id }: { id: string }) {
   const [_view, setView] = useLocalStorage<StackTabsView>({
     key: `stack-${id}-tab-v2`,
     defaultValue: "Config",
   });
+  const volumeAccess=usePageAccess("Volumes").canRead;
   const info = useStack(id)?.info;
   const { specificLogs, specificTerminal } = usePermissions({
     type: "Stack",
@@ -54,7 +58,7 @@ export default function StackTabs({ id }: { id: string }) {
     );
 
   const view =
-    (_view === "Info" && hideInfo) ||
+    (_view === "Volumes" && !volumeAccess) || (_view === "Info" && hideInfo) ||
     (_view === "Terminals" && terminalDisabled) ||
     (_view === "Log" && hideLogs)
       ? "Config"
@@ -86,10 +90,11 @@ export default function StackTabs({ id }: { id: string }) {
         hidden: !specificTerminal,
         icon: ICONS.Terminal,
       },
+      { value: "Volumes", icon: ICONS.Volume, hidden: !volumeAccess },
       { value: "History", icon: ICONS.History },
     ],
     [
-      hideInfo,
+      volumeAccess, hideInfo,
       specificLogs,
       hideLogs,
       specificTerminal,
@@ -129,6 +134,9 @@ export default function StackTabs({ id }: { id: string }) {
     case "Log":
       View = <StackLog id={id} titleOther={Selector} />;
       break;
+    case "Volumes":
+      View = <DeploymentVolumes key={id} id={id} titleOther={Selector} />;
+      break;
     case "History":
       View = <DeploymentHistory id={id} titleOther={Selector} />;
       break;
@@ -153,6 +161,7 @@ export default function StackTabs({ id }: { id: string }) {
       value={view}
     >
       <DeploymentProgress id={id} />
+      <StorageWarning id={id} review={volumeAccess && view!=="Volumes"?()=>setView("Volumes"):undefined} />
       {View}
     </Tabs>
   );

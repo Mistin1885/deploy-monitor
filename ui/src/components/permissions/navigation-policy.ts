@@ -11,6 +11,7 @@ export function navigationPaths(admin: boolean, resources: NavigationResource[],
   for (const [type, path] of [['Server','/servers'],['Stack','/deployments'],['Procedure','/procedures'],['Action','/actions']]) {
     if (admin || available(type)) paths.add(path);
   }
+  if (admin || (pages.Volumes && pages.Volumes !== 'None')) paths.add('/volumes');
   if (admin || (pages.Containers && pages.Containers !== 'None' && readable('Server'))) paths.add('/containers');
   if (admin || (pages.Terminals && pages.Terminals !== 'None' && resources.some(r => ['Server','Stack','Deployment','Swarm'].includes(r.target.type) && r.permission.level !== 'None' && r.permission.specific.includes('Terminal')))) paths.add('/terminals');
   if (admin || resources.some(r => r.permission.level !== 'None')) {

@@ -34,6 +34,7 @@ const Container = lazy(() => import("@/pages/docker/container"));
 const Image = lazy(() => import("@/pages/docker/image"));
 const Network = lazy(() => import("@/pages/docker/network"));
 const Volume = lazy(() => import("@/pages/docker/volume"));
+import Volumes from "@/pages/volumes";
 const StackService = lazy(() => import("@/pages/stack-service"));
 const SwarmNode = lazy(() => import("@/pages/swarm/node"));
 const SwarmStack = lazy(() => import("@/pages/swarm/stack"));
@@ -62,6 +63,7 @@ export const Router = () => {
           <Route path="/" element={<App />}>
             <Route path="" element={<PageAccess page="Dashboard"><Dashboard /></PageAccess>} />
             <Route path="containers" element={<PageAccess page="Containers"><Containers /></PageAccess>} />
+            <Route path="volumes" element={<PageAccess page="Volumes"><Volumes /></PageAccess>} />
             <Route path="terminals" element={<PageAccess page="Terminals"><Terminals /></PageAccess>} />
             <Route path="stats" element={<Navigate to="/" replace />} />
             {["builds", "repos", "resource-syncs", "swarms", "builders"].map(path => <Route key={path} path={`${path}/*`} element={<Navigate to="/deployments" replace />} />)}

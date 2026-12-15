@@ -187,7 +187,7 @@ pub async fn restore(stack: &Stack, version: &str) -> anyhow::Result<(StackRelea
     // Preserve immutable images and historical ports, but enforce current ingress policy.
     { // History cannot restore direct host-port exposure.
         let mut current = stack.clone(); current.config.port_overrides.clear();
-        let (config, path) = super::ports::apply(&current, &std::fs::read_to_string(&snapshot)?)?;
+        let (config, path) = super::ports::apply_mode(&current, &std::fs::read_to_string(&snapshot)?, true)?;
         super::network::prepare(&current, &config).await?;
         snapshot = path;
     }

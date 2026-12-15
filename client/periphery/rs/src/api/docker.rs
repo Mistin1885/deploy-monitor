@@ -146,3 +146,11 @@ pub struct DeleteVolume {
 #[response(Log)]
 #[error(anyhow::Error)]
 pub struct PruneVolumes {}
+
+/// Authenticated Core fills the authority and project map, never the browser.
+#[derive(Debug, Clone, Serialize, Deserialize, Resolve)]
+#[response(String)]
+#[error(anyhow::Error)]
+pub struct ManagedStorage {
+  pub payload: String,
+}

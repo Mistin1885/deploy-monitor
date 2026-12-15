@@ -27,6 +27,7 @@ const Topbar = ({
   opened: boolean;
   toggle: () => void;
 }) => {
+  const display = useRead("GetCoreInfo", {}, { refetchInterval: 30_000 }).data?.display_version;
   const version = useRead("GetVersion", {}, { refetchInterval: 30_000 }).data
     ?.version;
   return (
@@ -81,9 +82,9 @@ const Topbar = ({
           <OmniSearch />
         </Box>
         <TopbarLink to="/docs">API</TopbarLink>
-        {version && (
+        {(display || version) && (
           <TopbarLink to="/docs">
-            v{version}
+            v{display || version}
           </TopbarLink>
         )}
         <KeyboardShortcuts />

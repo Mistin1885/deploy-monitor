@@ -1,0 +1,54 @@
+//! Project the caller's current permissions into a server-local volume request.
+use anyhow::{Context, bail};
+use axum::Extension;
+use database::mungos::find::find_collect;
+use komodo_client::entities::{permission::{PermissionLevel as Level, SpecificPermission}, server::Server, stack::Stack, user::User};
+use mogh_error::Json;
+use serde_json::{Value,json};
+use crate::{helpers::{periphery_client,query::get_user_user_groups}, permission::get_user_permission_on_resource, state::db_client};
+
+pub async fn endpoint(Extension(user):Extension<User>, Json(input):Json<Value>) -> mogh_error::Result<Json<Value>> {
+    Ok(Json(dispatch(user,input).await?))
+}
+
+async fn dispatch(user:User, input:Value)->anyhow::Result<Value>{
+    let user=crate::access::project_user(user).await?;
+    let op=input["op"].as_str().context("Missing operation")?;
+    let groups=if user.admin {find_collect(&db_client().user_groups,None,None).await?} else {get_user_user_groups(&user.id).await?};
+    let grants=groups.iter().filter_map(|g|{
+        let level=g.pages.get("Volumes").copied().unwrap_or_default();
+        (user.admin || crate::access::active() && level>=Level::Read).then(||json!({"id":g.id,"name":g.name,"write":level>=Level::Write,"execute":level>=Level::Execute}))
+    }).collect::<Vec<_>>();
+    let can_write=user.admin || grants.iter().any(|g|g["write"]==true);
+    let check=op=="check";
+    if !check && !user.admin && grants.is_empty(){bail!("Volume access required")}
+    if !matches!(op,"check"|"servers"|"list"|"scan"|"refresh") && (!can_write || crate::config::core_config().ui_write_disabled){bail!("Volume write access required")}
+    if matches!(op,"scan"|"import"|"location"|"unregister") && !user.admin {bail!("Administrator required")}
+    let mut servers=vec![];
+    let mut selected=None;
+    for s in find_collect(&db_client().servers,None,None).await?{
+        let p=get_user_permission_on_resource::<Server>(&user,&s.id).await?;
+        let attach=user.admin||p.specific.contains(&SpecificPermission::Attach);
+        if attach||p.level>=Level::Read { servers.push(json!({"id":s.id,"name":s.name,"attach":attach})); }
+        if input["server"]==s.id && (attach||p.level>=Level::Read||check||op=="list"||matches!(op,"attach"|"detach")) {
+            if matches!(op,"create"|"import") && !attach {bail!("Server attach permission required")}
+            selected=Some(s);
+        }
+    }
+    if op=="servers" {return Ok(json!({"servers":servers,"admin":user.admin,"groups":grants,"write":can_write}))}
+    let server=selected.context("Server unavailable")?;
+    let mut projects=vec![];
+    let mut authorized=false;
+    for s in find_collect(&db_client().stacks,None,None).await? {
+        if s.config.server_id!=server.id {continue}
+        let level=get_user_permission_on_resource::<Stack>(&user,&s.id).await?.level;
+        let read=user.admin||level>=Level::Read;
+        let write=user.admin||level>=Level::Write;
+        if input["stack"]==s.id { authorized=if check||op=="list" {read} else {write}; }
+        projects.push(json!({"id":s.id,"name":s.name,"project":s.project_name(false),"read":read,"write":write,"repo":s.config.repo}));
+    }
+    if (check||matches!(op,"attach"|"detach")||op=="list"&&!servers.iter().any(|s|s["id"]==server.id)) && !authorized {bail!("Deployment permission required")}
+    let payload=json!({"input":input,"admin":user.admin,"actor":user.id,"groups":grants,"projects":projects}).to_string();
+    let result=periphery_client(&server).await?.request(periphery_client::api::docker::ManagedStorage{payload}).await?;
+    Ok(serde_json::from_str(&result)?)
+}

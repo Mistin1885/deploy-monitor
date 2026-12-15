@@ -41,7 +41,7 @@ const Sidebar = ({ close }: { close: () => void }) => {
           />
           )}
 
-          {visibleResources.length > 0 && (
+          {(visibleResources.length > 0 || access.visible("/volumes")) && (
           <Divider
             label={
               <Text opacity={0.7} size="sm">
@@ -52,6 +52,7 @@ const Sidebar = ({ close }: { close: () => void }) => {
           />
           )}
 
+          {access.visible("/volumes") && <SidebarLink label="Volumes" icon={<ICONS.Volume size="1rem" />} to="/volumes" {...linkProps} />}
           {visibleResources.map((type) => {
             const Icon = ICONS[type];
             return (

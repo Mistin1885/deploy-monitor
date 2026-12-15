@@ -29,6 +29,7 @@
     "mogh_ui": "^1.2.7",
     "monaco-editor": "^0.56.0",
     "monaco-yaml": "^5.5.1",
+    "yaml": "^2.0.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-minimal-pie-chart": "^9.1.2",

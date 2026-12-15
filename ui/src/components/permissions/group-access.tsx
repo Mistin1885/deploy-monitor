@@ -85,9 +85,9 @@ export function PageAccessPolicy({group}:{group:Types.UserGroup}) {
  const protectedGroup=group.system==='admins';
  return <Section title="Page access" withBorder><Stack>
   <Text>These levels limit feature access. Members must also have permission on each target resource. No access hides the navigation entry and blocks direct access. Permissions from multiple groups are combined.</Text>
-  {(['Dashboard','Containers','Terminals'] as const).map(page=><SimpleGrid key={page} cols={{base:1,sm:2}}>
+  {(['Dashboard','Containers','Terminals','Volumes'] as const).map(page=><SimpleGrid key={page} cols={{base:1,sm:2}}>
    <Select label={page} disabled={protectedGroup} data={roleOptions.filter(o=>page!=='Dashboard'||['None','Read'].includes(o.value)).map(o=>o.value==='None'?{...o,label:'No access'}:o)} value={pages[page]??'None'} onChange={level=>level&&setPages({...pages,[page]:level})}/>
-   <Text size="sm" pt={{base:0,sm:27}}>{page==='Dashboard'?'Viewer: view summaries and charts for authorized resources.':page==='Containers'?'Viewer: view containers. Operator: start, stop, restart or pause. Maintainer: also destroy and prune.':'Viewer: list sessions only. Operator: create and connect. Maintainer: also recreate and delete sessions.'}</Text>
+   <Text size="sm" pt={{base:0,sm:27}}>{page==='Dashboard'?'Viewer: view summaries and charts for authorized resources.':page==='Volumes'?'Viewer: inspect group volumes. Operator: refresh usage. Maintainer: create and attach with deployment write access.':page==='Containers'?'Viewer: view containers. Operator: start, stop, restart or pause. Maintainer: also destroy and prune.':'Viewer: list sessions only. Operator: create and connect. Maintainer: also recreate and delete sessions.'}</Text>
   </SimpleGrid>)}
   {!protectedGroup&&<><TextInput label={`Type ${group.name} to save page access`} value={confirmation} onChange={e=>setConfirmation(e.currentTarget.value)}/><Button loading={busy} disabled={confirmation!==group.name} onClick={async()=>{if(await save('pages',{id:group._id?.$oid,pages,confirmation}))setConfirmation('');}}>Save page access</Button></>}
  </Stack></Section>;

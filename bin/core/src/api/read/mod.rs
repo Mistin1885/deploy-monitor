@@ -363,6 +363,9 @@ impl Resolve<ReadArgs> for GetCoreInfo {
   ) -> mogh_error::Result<GetCoreInfoResponse> {
     let config = core_config();
     let info = GetCoreInfoResponse {
+      display_version: std::env::var("DEPLOY_MONITOR_VERSION").ok()
+        .map(|v| v.trim().trim_start_matches(['v', 'V']).to_owned())
+        .filter(|v| !v.is_empty() && v.len() <= 48 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b".+-_".contains(&b))),
       title: config.title.clone(),
       monitoring_interval: config.monitoring_interval,
       webhook_base_url: if config.webhook_base_url.is_empty() {

@@ -124,6 +124,9 @@ pub struct GetCoreInfo {}
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct GetCoreInfoResponse {
+  /// Display only. Does not participate in Core/Periphery compatibility.
+  #[serde(default)]
+  pub display_version: Option<String>,
   /// The title assigned to this core api.
   pub title: String,
   /// The monitoring interval of this core api.

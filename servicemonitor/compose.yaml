@@ -43,6 +43,7 @@ services:
       - "127.0.0.1:${BU18_CORE_PORT:-19120}:9120"
     environment:
       TZ: Asia/Taipei
+      DEPLOY_MONITOR_VERSION: ${DEPLOY_MONITOR_VERSION:-}
       PORTAL_BASE_DOMAIN: ${PORTAL_BASE_DOMAIN:-}
       PORTAL_CATALOG_TOKEN: ${PORTAL_CATALOG_TOKEN:-}
       ASSISTANT_URL: http://assistant:9130
@@ -96,6 +97,7 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - /proc:/proc:ro
       - ${PERIPHERY_ROOT_DIRECTORY}:${PERIPHERY_ROOT_DIRECTORY}
+      - /data:/data:rslave
 
   assistant:
     image: servicemonitor/deploy-monitor-assistant:local

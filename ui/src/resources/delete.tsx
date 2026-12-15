@@ -1,3 +1,10 @@
+import {useStorageCheck} from "./stack/volume-check";
+import {Text} from "@mantine/core";
+function RetainedVolumes({id}:{id:string}) {
+  const {check}=useStorageCheck(id);
+  const names=check.data?.retained;
+  return <Text size="sm" mt="xs">Registered volumes and their data will be retained{names?.length?" • "+names.join(", "):"."}</Text>;
+}
 import { useAccess } from "@/components/permissions/access-api";
 import { Types } from "komodo_client";
 import { useNavigate } from "react-router-dom";
@@ -32,6 +39,7 @@ export default function DeleteResource({
       title={
         <>
           Confirm <b>Delete</b>
+          {type==="Stack" && <RetainedVolumes id={id} />}
         </>
       }
       confirmButtonContent="Delete"

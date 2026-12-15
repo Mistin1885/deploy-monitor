@@ -7799,6 +7799,7 @@ export interface GetCoreInfo {
 }
 /** Response for [GetCoreInfo]. */
 export interface GetCoreInfoResponse {
+	display_version?: string;
     /** The title assigned to this core api. */
     title: string;
     /** The monitoring interval of this core api. */

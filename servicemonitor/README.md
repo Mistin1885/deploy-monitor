@@ -177,3 +177,21 @@ private/public route settings, loopback ingress, host-network gateway requiremen
 internal notification connectivity and independent failure behavior. Portal-only
 fields are documented in the local `/docs` OpenAPI reference. Deploy Monitor never
 requires Service Hub to be installed or reachable.
+
+### Display version and managed storage
+
+Set `DEPLOY_MONITOR_VERSION=1.2.3` in `servicemonitor/.env` and recreate Core
+through the deployment pipeline. An optional leading v is accepted. The badge
+falls back to the compiled version when empty. Protocol versions are unchanged.
+
+Volumes are server-local. Back up the Periphery root's `managed-storage.json`
+alongside the separate workload data. The registry contains mappings and history,
+not a backup of files. The standard Periphery has a same-path /data bind.
+For additional disks expose the same absolute path under /mnt to Periphery
+before registering the storage location. Verify the disk is mounted and
+ownership matches the workload UID/GID. Existing directories are never chowned.
+Use Settings → Users → Page access → Volumes for each group, grant target
+server Attach for creation, and grant deployment Write for mount changes.
+Save stages mappings. Deploy applies them. Detaching restores the source
+Compose settings on the next normal deployment. Unregister preserves data.
+Use compatible database backups and verify actual writes before retiring old data.

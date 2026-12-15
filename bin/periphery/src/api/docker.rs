@@ -344,6 +344,7 @@ impl Resolve<crate::api::Args> for DeleteVolume {
     self,
     args: &crate::api::Args,
   ) -> anyhow::Result<Log> {
+    let _guard = crate::stack::storage::protect(Some(&self.name)).await?;
     let command = format!("docker volume rm -- {}", self.name);
     Ok(
       run_komodo_standard_command(
@@ -371,6 +372,7 @@ impl Resolve<crate::api::Args> for PruneVolumes {
     self,
     args: &crate::api::Args,
   ) -> anyhow::Result<Log> {
+    let _guard = crate::stack::storage::protect(None).await?;
     let command = String::from("docker volume prune -a -f");
     Ok(
       run_komodo_standard_command(

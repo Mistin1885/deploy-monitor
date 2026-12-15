@@ -5,6 +5,7 @@ import re
 from pathlib import PurePosixPath
 from urllib.parse import quote, urlparse
 import yaml
+import persistence
 from providers import request_json
 from source_review import source_path, inspect_links, deployment_candidates, is_deployment_file, inspection_priority
 from local_policy import inspect_source
@@ -15,7 +16,7 @@ Inspect the actual project before changing files. Preserve application behavior.
 2. Install dependencies from the project's manifests and lockfiles; update those files if dependencies are missing. Do not hardcode every language package in Dockerfile.
 3. Use a production start command, listen on 0.0.0.0 inside the container, and document the container port. Make the published port configurable (for example 127.0.0.1:${APP_PORT:-18080}:3000).
 4. Keep build context and COPY paths inside the repo. Do not rely on files from the developer's machine. Avoid privileged containers, host networking and Docker socket mounts.
-5. Preserve data with named volumes when needed. If a specific host data path is requested, preserve that requirement and explain its exact bind mount and ownership needs; Deploy Monitor administrators can explicitly review /data/<directory> mappings. Do not put secrets or production data in the image/repository. Provide .env.example with placeholders; distinguish build-time public variables from server-only secrets.
+5. Inventory databases, SQLite, uploads, generated files and in-memory state. Report per-service writable paths, ownership, host versus container variables and any missing persistence. For durable in-memory data implement local storage, preserve existing files and verify with a disposable container recreation test. Describe stateless services explicitly. Support Deploy Monitor managed volumes or named volumes when needed. If a specific host data path is requested, preserve that requirement and explain its exact bind mount and ownership needs; Deploy Monitor administrators can explicitly review /data/<directory> mappings. Do not put secrets or production data in the image/repository. Provide .env.example with placeholders; distinguish build-time public variables from server-only secrets.
 6. All required runtime services and persistent data must be on premises. Block cloud databases such as hosted Supabase, Firebase, Neon, PlanetScale, Turso or Atlas, and inspect cloud storage, identity, cache/queues, realtime, search/vector and required inference/API dependencies. Prepare a repository-specific migration plan to local PostgreSQL or another suitable self-hosted service, including authentication, RLS/ACL, storage and data compatibility. Do not merely change a URL or replace all data models with PostgreSQL. Preserve existing data; never reset databases, run destructive migrations or silently change authentication. Optional cloud features must be disabled by default and must not be necessary for core operation. Report incomplete evidence as unverified and recheck the pushed source before deployment.
 7. Add a health check only when it accurately tests this app. Verify docker compose config, build, startup and HTTP behavior; report what was actually tested.
 8. Cloudflare/Nginx ingress requires application bridge networking and loopback published ports. Host ports 9000–9100 are reserved; the future gateway listens on 127.0.0.1:9000. Service-to-service calls use Docker DNS, not host.docker.internal with loopback-bound ports. Host networking belongs only to the separately configured gateway. For optional Hub notifications, accept SERVICE_HUB_NOTIFY_URL and a per-service token supplied through secrets. Send with a bounded timeout; absent/offline Hub must never fail the main task, startup or health check. Do not publish notification ports, add Hub depends_on or embed tokens. Platform settings can attach selected services to its private notification network.
@@ -235,7 +236,7 @@ class Github:
         submodules=[dict(path=x['path'],commit=x['sha']) for x in tree.get('tree',[]) if x.get('mode')=='160000']
         local_policy=inspect_source(paths,read_file,tree.get('truncated',False))
         return dict(repo=self.repo,branch=branch,commit=sha,paths=paths,files=files,
-                    local_policy=local_policy,
+                    local_policy=local_policy, persistence=persistence.review(files),
                     truncated=tree.get('truncated',False), submodules=submodules,
                     source_guidance=('Read .gitmodules and deployment README before building. Gitlinks pin separate repositories; '
                         'a normal clone does not populate them. Review submodule URLs and authentication, then configure '

@@ -18,7 +18,7 @@ test('alerter rights expose Settings without granting platform administration', 
  assert.ok(paths.has('/settings')); assert.ok(!paths.has('/actions')); assert.ok(!paths.has('/servers'));
 });
 test('admins retain all navigation and revoked grants disappear', () => {
- assert.equal(navigationPaths(true,[],[]).size,11);
+ assert.equal(navigationPaths(true,[],[]).size,12);
  assert.ok(navigationPaths(false,[resource('Procedure')],[]).has('/schedules'));
  assert.ok(!navigationPaths(false,[],[]).has('/schedules'));
 });
@@ -33,3 +33,8 @@ test('feature grants intersect resources and revoke independently', () => {
  assert.ok(!revoked.has('/') && !revoked.has('/containers') && !revoked.has('/terminals'));
  assert.ok(revoked.has('/servers'));
 });
+test('volume navigation follows the explicit grant',()=>{
+ assert.ok(navigationPaths(true,[],[]).has('/volumes'))
+ assert.ok(navigationPaths(false,[],[],{Volumes:'Read'}).has('/volumes'))
+ assert.ok(!navigationPaths(false,[resource('Stack','Write')],[],{Volumes:'None'}).has('/volumes'))
+})
