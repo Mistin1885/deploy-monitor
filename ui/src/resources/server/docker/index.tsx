@@ -16,7 +16,7 @@ import ServerNetworks from "./networks";
 import { ICONS } from "@/lib/icons";
 import ServerVolumes from "./volumes";
 import ServerImages from "./images";
-import { useRead } from "@/lib/hooks";
+import { useRead, useUser } from "@/lib/hooks";
 
 type ServerDockerView = "Containers" | "Networks" | "Volumes" | "Images";
 
@@ -32,6 +32,7 @@ export default function ServerDockerResources({
   id: string;
   titleOther: ReactNode;
 }) {
+  const admin = useUser().data?.admin;
   const pageAccess = usePageAccess("Containers");
   const coreVersion = useRead("GetVersion", {}).data?.version;
   const info = useServer(id)?.info;
@@ -71,8 +72,11 @@ export default function ServerDockerResources({
         value: "Images",
         icon: ICONS.Image,
       },
-    ].filter(tab => tab.value !== "Containers" || pageAccess.canRead);
-  const visibleView = view === "Containers" && !pageAccess.canRead ? "Networks" : view;
+    ].filter(tab =>
+      (tab.value !== "Containers" || pageAccess.canRead) &&
+      (tab.value !== "Images" || admin)
+    );
+  const visibleView = tabsNoContent.some(tab => tab.value === view) ? view : "Networks";
 
   const Selector = (
     <MobileFriendlyTabsSelector

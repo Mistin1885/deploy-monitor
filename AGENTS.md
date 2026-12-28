@@ -78,6 +78,10 @@
 
 ## Resource UI conventions
 
+- Give resource pages a one-sentence English description through the Page
+  description prop, following Procedures. Images is platform-admin only across
+  navigation, server tabs, direct routes and API operations. Never delegate it
+  via group page grants. Keep Volumes governed by its existing access policy.
 - Before editing a resource page, compare its nearest shipped peers. Use Volumes
   (`ui/src/pages/volumes.tsx`) for storage status and filters, Actions and
   Procedures for selection and Execute, and Images (`ui/src/pages/images.tsx`)

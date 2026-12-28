@@ -27,7 +27,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Page, Section } from "mogh_ui";
 import { ICONS } from "@/lib/icons";
 import { access } from "@/components/permissions/access-api";
-import { useExecute, usePermissions, useRead } from "@/lib/hooks";
+import { useExecute, usePermissions, useRead, useSetTitle } from "@/lib/hooks";
 import { useStorageCheck } from "@/resources/stack/volume-check";
 import type { SourceMount } from "@/resources/stack/persistence";
 import ResourceLink from "@/resources/link";
@@ -127,11 +127,16 @@ function PathLabel({ path }: { path: string }) {
   );
 }
 export default function Volumes() {
+  useSetTitle("Volumes");
   const meta = useMeta();
   const [choice, choose] = useState("");
   const server = choice || meta.data?.servers[0]?.id || "";
   return (
-    <Page title="Volumes" icon={ICONS.Volume}>
+    <Page
+      title="Volumes"
+      icon={ICONS.Volume}
+      description="Manage volumes and attach them to deployments."
+    >
       <Stack>
         <Select
           w={280}

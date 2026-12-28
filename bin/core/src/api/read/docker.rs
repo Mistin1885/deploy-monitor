@@ -470,6 +470,7 @@ impl Resolve<ReadArgs> for ListImages {
     self,
     ReadArgs { user }: &ReadArgs,
   ) -> mogh_error::Result<ListImagesResponse> {
+    crate::access::require_image_admin(user)?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -492,6 +493,7 @@ impl Resolve<ReadArgs> for InspectImage {
     self,
     ReadArgs { user }: &ReadArgs,
   ) -> mogh_error::Result<Image> {
+    crate::access::require_image_admin(user)?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -520,6 +522,7 @@ impl Resolve<ReadArgs> for ListImageHistory {
     self,
     ReadArgs { user }: &ReadArgs,
   ) -> mogh_error::Result<Vec<ImageHistoryResponseItem>> {
+    crate::access::require_image_admin(user)?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,

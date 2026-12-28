@@ -38,11 +38,12 @@ test('volume navigation follows the explicit grant',()=>{
  assert.ok(navigationPaths(false,[],[],{Volumes:'Read'}).has('/volumes'))
  assert.ok(!navigationPaths(false,[resource('Stack','Write')],[],{Volumes:'None'}).has('/volumes'))
 })
-test('Images needs both a page grant and a readable server', () => {
+test('Images ignores stale page grants even with full server access', () => {
  const granted = {Images:'Read'};
  const host = [resource('Server')];
  assert.ok(navigationPaths(true,[],[]).has('/images'));
- assert.ok(navigationPaths(false,host,[],granted).has('/images'));
+ assert.ok(!navigationPaths(false,host,[],granted).has('/images'));
+ assert.ok(!navigationPaths(false,[resource('Server','Write')],['Server'],{Images:'Write'}).has('/images'));
  assert.ok(!navigationPaths(false,host,[],{}).has('/images'));
  assert.ok(!navigationPaths(false,[resource('Server','None',['Attach'])],[],granted).has('/images'));
 });

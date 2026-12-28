@@ -1,6 +1,6 @@
 import { ReactNode } from "react";
 import { Types } from "komodo_client";
-import { useRead } from "@/lib/hooks";
+import { useRead, useUser } from "@/lib/hooks";
 import { ICONS } from "@/lib/icons";
 import { containerStateIntention } from "@/lib/color";
 import { Box, Group, Text } from "@mantine/core";
@@ -25,7 +25,11 @@ export default function DockerResourceLink({
   extra,
   dimmed,
 }: DockerResourceLinkProps) {
+  const admin = useUser().data?.admin;
   if (!name) return "Unknown";
+  if (type === "Image" && !admin) {
+    return <Text className="text-ellipsis" maw={{ base: 250, lg: 300 }} title={name}>{name}</Text>;
+  }
 
   const Icon = DOCKER_LINK_ICONS[type];
 

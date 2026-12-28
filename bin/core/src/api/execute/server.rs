@@ -1091,9 +1091,7 @@ impl Resolve<ExecuteArgs> for DeleteImage {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
-    if !user.admin {
-      crate::access::require_page(user, "Images", PermissionLevel::Write).await?;
-    }
+    crate::access::require_image_admin(user)?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -1155,9 +1153,7 @@ impl Resolve<ExecuteArgs> for PruneImages {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
-    if !user.admin {
-      crate::access::require_page(user, "Images", PermissionLevel::Write).await?;
-    }
+    crate::access::require_image_admin(user)?;
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
@@ -1499,6 +1495,8 @@ impl Resolve<ExecuteArgs> for PruneSystem {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    // Docker system prune also removes images.
+    crate::access::require_image_admin(user)?;
     crate::access::require_page(user,"Containers",PermissionLevel::Write).await?;
     let server = get_check_permissions::<Server>(
       &self.server,

@@ -80,7 +80,11 @@ export default function Images() {
   const selected =
     servers.data?.find((s) => s.id === choice) ?? servers.data?.[0];
   return (
-    <Page title="Images" icon={ICONS.Image}>
+    <Page
+      title="Images"
+      icon={ICONS.Image}
+      description="Manage Docker images and see which deployments use them."
+    >
       <Stack>
         <Select
           label="Server"

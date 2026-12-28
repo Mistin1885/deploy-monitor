@@ -224,6 +224,10 @@ pub fn inner_handler(
   >,
 > {
   Box::pin(async move {
+    // Reject before recording an update or starting an asynchronous task.
+    if matches!(&request, ExecuteRequest::DeleteImage(_) | ExecuteRequest::PruneImages(_) | ExecuteRequest::PruneSystem(_)) {
+      crate::access::require_image_admin(&user)?;
+    }
     let task_id = Uuid::new_v4();
 
     // Need to validate no cancel is active before any update is created.

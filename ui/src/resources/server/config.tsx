@@ -1,4 +1,4 @@
-import { usePermissions, useRead, useWrite } from "@/lib/hooks";
+import { useUser, usePermissions, useRead, useWrite } from "@/lib/hooks";
 import { useFullServer } from ".";
 import { ReactNode, useEffect, useState } from "react";
 import { Types } from "komodo_client";
@@ -17,6 +17,7 @@ export default function ServerConfig({
   id: string;
   titleOther: ReactNode;
 }) {
+  const admin = useUser().data?.admin;
   const globalDisabled =
     useRead("GetCoreInfo", {}).data?.ui_write_disabled ?? false;
   const { canWrite } = usePermissions({ type: "Server", id });
@@ -176,6 +177,7 @@ export default function ServerConfig({
             labelHidden: true,
             fields: {
               auto_prune: {
+                hidden: !admin,
                 label: "Auto Prune Images",
                 description:
                   "Whether to prune unused dangling images every day at UTC 00:00",

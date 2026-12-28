@@ -157,9 +157,12 @@ impl super::KomodoResource for Server {
   }
 
   async fn validate_create_config(
-    _config: &mut Self::PartialConfig,
-    _user: &User,
+    config: &mut Self::PartialConfig,
+    user: &User,
   ) -> anyhow::Result<()> {
+    if !user.admin {
+      config.auto_prune = Some(false);
+    }
     Ok(())
   }
 
@@ -179,9 +182,12 @@ impl super::KomodoResource for Server {
 
   async fn validate_update_config(
     _id: &str,
-    _config: &mut Self::PartialConfig,
-    _user: &User,
+    config: &mut Self::PartialConfig,
+    user: &User,
   ) -> anyhow::Result<()> {
+    if !user.admin {
+      config.auto_prune = None;
+    }
     Ok(())
   }
 

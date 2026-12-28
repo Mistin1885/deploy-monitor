@@ -16,9 +16,15 @@ pub async fn init() -> anyhow::Result<()> {
     ACTIVE.store(active, Ordering::Release); Ok(())
 }
 
-pub const PAGE_NAMES: [&str; 5] = ["Dashboard", "Containers", "Terminals", "Volumes", "Images"];
+pub fn require_image_admin(user: &User) -> anyhow::Result<()> {
+    if !user.admin { return Err(anyhow!("Image management requires a platform administrator")); }
+    Ok(())
+}
+
+// Images is never delegated through group page grants, including legacy records.
+pub const PAGE_NAMES: [&str; 4] = ["Dashboard", "Containers", "Terminals", "Volumes"];
 pub fn admin_pages() -> indexmap::IndexMap<String, PermissionLevel> {
-    [("Dashboard".into(),PermissionLevel::Read),("Images".into(),PermissionLevel::Write),("Volumes".into(),PermissionLevel::Write),("Containers".into(),PermissionLevel::Write),("Terminals".into(),PermissionLevel::Write)].into_iter().collect()
+    [("Dashboard".into(),PermissionLevel::Read),("Volumes".into(),PermissionLevel::Write),("Containers".into(),PermissionLevel::Write),("Terminals".into(),PermissionLevel::Write)].into_iter().collect()
 }
 pub fn page_access(groups: &[UserGroup]) -> indexmap::IndexMap<String, PermissionLevel> {
     PAGE_NAMES.into_iter().map(|page| (page.into(), groups.iter().filter_map(|g|g.pages.get(page).copied()).max().unwrap_or_default())).collect()
@@ -280,6 +286,40 @@ mod tests {
  }
  #[test] fn migration_preserves_delete_without_granting_access_management() {
    let converted=preserve_group_delete(PermissionLevel::Write.into());assert!(converted.specific.contains(&SpecificPermission::Delete));assert!(!converted.specific.contains(&SpecificPermission::ManageAccess));
+ }
+ #[test] fn image_access_is_admin_only_even_with_legacy_grants() {
+   let mut group=team("legacy");
+   group.pages.insert("Images".into(),PermissionLevel::Write);
+   assert!(!page_access(&[group]).contains_key("Images"));
+   let mut user=User::default();
+   user.admin=false;
+   assert!(require_image_admin(&user).is_err());
+   user.admin=true;
+   assert!(require_image_admin(&user).is_ok());
+ }
+ #[tokio::test]
+ async fn non_admin_image_requests_stop_before_server_lookup() {
+   use komodo_client::api::{read::{ListImages, InspectImage, ListImageHistory}, execute::{DeleteImage, PruneImages, PruneSystem}};
+   use crate::api::{read::ReadArgs, execute::{ExecuteRequest, inner_handler}};
+   use mogh_resolver::Resolve;
+   let user = User { admin: false, ..Default::default() };
+   let args = ReadArgs { user: user.clone() };
+   let server = String::from("test");
+   let image = String::from("test:v1");
+   assert!((ListImages { server: server.clone() }).resolve(&args).await.is_err());
+   assert!((InspectImage { server: server.clone(), image: image.clone() }).resolve(&args).await.is_err());
+   assert!((ListImageHistory { server: server.clone(), image: image.clone() }).resolve(&args).await.is_err());
+   for request in [
+       ExecuteRequest::DeleteImage(DeleteImage { server: server.clone(), name: image }),
+       ExecuteRequest::PruneImages(PruneImages { server: server.clone() }),
+       ExecuteRequest::PruneSystem(PruneSystem { server }),
+   ] {
+       assert!(inner_handler(request, user.clone()).await.is_err());
+   }
+   for op in ["servers", "list", "pull", "tag", "delete", "prune"] {
+       let result = crate::images::dispatch(user.clone(), serde_json::json!({"op": op})).await;
+       assert!(result.unwrap_err().to_string().contains("platform administrator"));
+   }
  }
  #[test] fn page_union_and_revocation_do_not_grant_resources() {
    let mut a=team("a"); let mut b=team("b");

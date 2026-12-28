@@ -1,6 +1,6 @@
 import { usePageAccess } from "@/components/permissions/access-api";
 import { fmtUpperCamelcase } from "mogh_ui";
-import { useExecute, useSelectedResources, useWrite } from "@/lib/hooks";
+import { useUser, useExecute, useSelectedResources, useWrite } from "@/lib/hooks";
 import { usableResourceExecuteKey } from "@/lib/utils";
 import { UsableResource } from "@/resources";
 import { ICONS } from "@/lib/icons";
@@ -33,8 +33,10 @@ export default function BatchExecutions<T extends Request>({
   type,
   executions,
 }: BatchExecutionsProps<T>) {
+  const admin = useUser().data?.admin;
   const pageAccess = usePageAccess("Containers");
   executions = executions.filter(([operation]) => {
+    if (!admin && /^(Batch)?Prune(Images|System)$/.test(operation)) return false;
     if (["BatchPruneContainers", "BatchPruneSystem"].includes(operation))
       return pageAccess.canWrite;
     if (
