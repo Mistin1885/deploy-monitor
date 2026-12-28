@@ -602,6 +602,88 @@
         }
       }
     },
+    "/access/images": {
+      "post": {
+        "tags": [
+          "Servers"
+        ],
+        "summary": "Manage server images",
+        "description": "Use servers to discover readable hosts and list for images, visible deployments and prune candidates. Tag requires Images Operator. Delete and prune require Images Maintainer. All mutations require server write access. Send the current tags for delete and the current candidates for prune. For multiple tags, specify the single tag to remove.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "op"
+                ],
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "servers",
+                      "list",
+                      "tag",
+                      "delete",
+                      "prune"
+                    ]
+                  },
+                  "server": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "tag": {
+                    "type": "string"
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "candidates": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "example": {
+                "op": "list",
+                "server": "SERVER_ID"
+              }
+            }
+          }
+        }
+      }
+    },
     "/access/pages": {
       "post": {
         "tags": [

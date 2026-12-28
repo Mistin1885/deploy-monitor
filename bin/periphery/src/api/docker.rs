@@ -164,15 +164,8 @@ impl Resolve<crate::api::Args> for DeleteImage {
     self,
     args: &crate::api::Args,
   ) -> anyhow::Result<Log> {
-    let command = format!("docker image rm -- {}", self.name);
-    Ok(
-      run_komodo_standard_command(
-        "Delete Image",
-        command,
-        CommandOptions::default(),
-      )
-      .await,
-    )
+    let result = crate::stack::images::manage(&serde_json::json!({"op":"delete","id":self.name,"legacy":true}), &[]).await?;
+    Ok(Log::simple("Delete Image", serde_json::from_str(&result)?))
   }
 }
 
@@ -191,15 +184,8 @@ impl Resolve<crate::api::Args> for PruneImages {
     self,
     args: &crate::api::Args,
   ) -> anyhow::Result<Log> {
-    let command = String::from("docker image prune -a -f");
-    Ok(
-      run_komodo_standard_command(
-        "Prune Images",
-        command,
-        CommandOptions::default(),
-      )
-      .await,
-    )
+    let result = crate::stack::images::manage(&serde_json::json!({"op":"prune"}), &[]).await?;
+    Ok(Log::simple("Prune Images", serde_json::from_str(&result)?))
   }
 }
 

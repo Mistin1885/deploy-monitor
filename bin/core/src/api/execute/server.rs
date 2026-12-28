@@ -1091,10 +1091,13 @@ impl Resolve<ExecuteArgs> for DeleteImage {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    if !user.admin {
+      crate::access::require_page(user, "Images", PermissionLevel::Write).await?;
+    }
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
-      PermissionLevel::Execute.into(),
+      PermissionLevel::Write.into(),
     )
     .await?;
 
@@ -1152,10 +1155,13 @@ impl Resolve<ExecuteArgs> for PruneImages {
       task_id,
     }: &ExecuteArgs,
   ) -> mogh_error::Result<Update> {
+    if !user.admin {
+      crate::access::require_page(user, "Images", PermissionLevel::Write).await?;
+    }
     let server = get_check_permissions::<Server>(
       &self.server,
       user,
-      PermissionLevel::Execute.into(),
+      PermissionLevel::Write.into(),
     )
     .await?;
 

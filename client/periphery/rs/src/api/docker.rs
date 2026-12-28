@@ -154,3 +154,11 @@ pub struct PruneVolumes {}
 pub struct ManagedStorage {
   pub payload: String,
 }
+
+/// Authenticated Core fills the authority and project map, never the browser.
+#[derive(Debug, Clone, Serialize, Deserialize, Resolve)]
+#[response(String)]
+#[error(anyhow::Error)]
+pub struct ManagedImages {
+  pub payload: String,
+}

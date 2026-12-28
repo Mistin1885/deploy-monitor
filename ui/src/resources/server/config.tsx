@@ -178,7 +178,7 @@ export default function ServerConfig({
               auto_prune: {
                 label: "Auto Prune Images",
                 description:
-                  "Whether to prune unused images every day at UTC 00:00",
+                  "Whether to prune unused dangling images every day at UTC 00:00",
               },
             },
           },

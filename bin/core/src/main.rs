@@ -9,6 +9,7 @@ use tracing::Instrument;
 use crate::config::{core_config, core_keys};
 
 mod access;
+mod images;
 mod storage;
 mod alert;
 mod api;

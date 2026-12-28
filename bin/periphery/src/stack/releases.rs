@@ -65,7 +65,7 @@ pub fn validate(stack: &Stack, custom: Option<&str>) -> anyhow::Result<()> {
     next_version(&read(&root(stack)?)?, custom)?;
     Ok(())
 }
-async fn docker(args: &[&str]) -> anyhow::Result<String> {
+pub(super) async fn docker(args: &[&str]) -> anyhow::Result<String> {
     let mut command = tokio::process::Command::new("docker");
     command.args(args).kill_on_drop(true);
     let output = tokio::time::timeout(Duration::from_secs(600), command.output()).await??;
@@ -250,4 +250,23 @@ mod tests {
         let h = History { used_versions: vec!["1.0.0".into()], ..Default::default() };
         assert!(next_version(&h, Some("1.0.0")).is_err());
     }
+}
+
+/// Include offline and removed projects too. Never depend on the caller's visibility.
+pub(super) fn retained_images() -> anyhow::Result<BTreeMap<String, Vec<String>>> {
+    let root = periphery_config().root_directory.join("release-history");
+    let mut refs = BTreeMap::<String, Vec<String>>::new();
+    if root.try_exists()? {
+        for dir in std::fs::read_dir(root)? {
+            let dir = dir?;
+            if !dir.file_type()?.is_dir() { continue }
+            let project = dir.file_name().to_string_lossy().into_owned();
+            for entry in read(&dir.path())?.entries {
+                for key in entry.image_ids.values().chain(entry.release.images.values()) {
+                    refs.entry(key.clone()).or_default().push(project.clone());
+                }
+            }
+        }
+    }
+    Ok(refs)
 }

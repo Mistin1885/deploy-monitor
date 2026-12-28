@@ -18,7 +18,7 @@ test('alerter rights expose Settings without granting platform administration', 
  assert.ok(paths.has('/settings')); assert.ok(!paths.has('/actions')); assert.ok(!paths.has('/servers'));
 });
 test('admins retain all navigation and revoked grants disappear', () => {
- assert.equal(navigationPaths(true,[],[]).size,12);
+ assert.equal(navigationPaths(true,[],[]).size,13);
  assert.ok(navigationPaths(false,[resource('Procedure')],[]).has('/schedules'));
  assert.ok(!navigationPaths(false,[],[]).has('/schedules'));
 });
@@ -38,3 +38,11 @@ test('volume navigation follows the explicit grant',()=>{
  assert.ok(navigationPaths(false,[],[],{Volumes:'Read'}).has('/volumes'))
  assert.ok(!navigationPaths(false,[resource('Stack','Write')],[],{Volumes:'None'}).has('/volumes'))
 })
+test('Images needs both a page grant and a readable server', () => {
+ const granted = {Images:'Read'};
+ const host = [resource('Server')];
+ assert.ok(navigationPaths(true,[],[]).has('/images'));
+ assert.ok(navigationPaths(false,host,[],granted).has('/images'));
+ assert.ok(!navigationPaths(false,host,[],{}).has('/images'));
+ assert.ok(!navigationPaths(false,[resource('Server','None',['Attach'])],[],granted).has('/images'));
+});

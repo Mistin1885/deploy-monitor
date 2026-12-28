@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value,json};
 use crate::{access,auth::KomodoAuthImpl,state::db_client,helpers::query::{get_user_user_groups,get_user_permission_on_target}};
 
-pub fn router()->Router { Router::new().route("/storage",post(crate::storage::endpoint)).route("/status",get(status)).route("/migration",get(preview).post(migrate)).route("/resource",post(resource)).route("/grant",post(grant)).route("/group",post(group)).route("/pages",post(pages)).route("/effective",post(effective)).route("/targets",get(targets)).route("/git-accounts",get(git_accounts)).route("/ports",post(ports)).layer(axum::middleware::from_fn(authenticate_request::<KomodoAuthImpl,true>)) }
+pub fn router()->Router { Router::new().route("/images",post(crate::images::endpoint)).route("/storage",post(crate::storage::endpoint)).route("/status",get(status)).route("/migration",get(preview).post(migrate)).route("/resource",post(resource)).route("/grant",post(grant)).route("/group",post(group)).route("/pages",post(pages)).route("/effective",post(effective)).route("/targets",get(targets)).route("/git-accounts",get(git_accounts)).route("/ports",post(ports)).layer(axum::middleware::from_fn(authenticate_request::<KomodoAuthImpl,true>)) }
 async fn status(Extension(user):Extension<User>)->mogh_error::Result<Json<Value>> {
  let groups=get_user_user_groups(&user.id).await?;
  Ok(Json(json!({"active":access::active(),"page_access":if user.admin {access::admin_pages()} else {access::page_access(&groups)},"groups":groups})))

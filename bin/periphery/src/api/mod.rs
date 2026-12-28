@@ -130,6 +130,7 @@ pub enum PeripheryRequest {
   // Volume (Read)
   InspectVolume(InspectVolume),
   ManagedStorage(ManagedStorage),
+  ManagedImages(ManagedImages),
 
   // Volume (Write)
   DeleteVolume(DeleteVolume),
