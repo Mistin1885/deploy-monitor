@@ -18,7 +18,7 @@ async fn dispatch(user: User, input: Value) -> anyhow::Result<Value> {
     let required = match op {
         "servers" | "list" => Level::Read,
         "tag" => Level::Execute,
-        "delete" | "prune" => Level::Write,
+        "delete" | "prune" | "pull" => Level::Write,
         _ => bail!("Invalid image operation"),
     };
     if input.get("legacy").is_some() || (op == "delete" && !input["tags"].is_array())
@@ -37,7 +37,7 @@ async fn dispatch(user: User, input: Value) -> anyhow::Result<Value> {
         if !user.admin && grant.level < Level::Read { continue }
         let write = (user.admin || grant.level >= Level::Write) && !crate::config::core_config().ui_write_disabled;
         servers.push(json!({"id":server.id,"name":server.name,
-            "tag":write && level >= Level::Execute,"delete":write && level >= Level::Write}));
+            "tag":write && level >= Level::Execute,"pull":write && level >= Level::Write,"delete":write && level >= Level::Write}));
         if input["server"] == server.id {
             if required > Level::Read && !write { bail!("Server write access required") }
             selected = Some(server);

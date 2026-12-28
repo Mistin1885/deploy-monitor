@@ -608,7 +608,7 @@
           "Servers"
         ],
         "summary": "Manage server images",
-        "description": "Use servers to discover readable hosts and list for images, visible deployments and prune candidates. Tag requires Images Operator. Delete and prune require Images Maintainer. All mutations require server write access. Send the current tags for delete and the current candidates for prune. For multiple tags, specify the single tag to remove.",
+        "description": "Use servers to discover readable hosts and list for images, visible deployments and prune candidates. Tag requires Images Operator. Pull (new repository:tag only), delete and prune require Images Maintainer. All mutations require server write access. Send the current tags for delete and the current candidates for prune. For multiple tags, specify the single tag to remove.",
         "security": [
           {
             "SessionToken": []
@@ -648,6 +648,7 @@
                       "servers",
                       "list",
                       "tag",
+                      "pull",
                       "delete",
                       "prune"
                     ]

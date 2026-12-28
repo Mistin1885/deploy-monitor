@@ -50,7 +50,7 @@
   panels should not change background on hover.
   Test changed UI in light/dark mode and at narrow widths before delivery.
 - The public navigation is Dashboard (including stats/history), Containers,
-  Terminals, Servers, Deployments (Stack-backed), Procedures, Actions, Alerts,
+  Terminals, Servers, Deployments (Stack-backed), Volumes, Images, Procedures, Actions, Alerts,
   Updates, Schedules and Settings. Do not reintroduce separate Build/Repo/Sync/Swarm
   entries through selectors, search, related resources or procedure menus.
 - New Deployments own their source/build/settings workflow. Keep legacy records
@@ -75,6 +75,33 @@
   Host ports 9000–9100 are reserved. Never weaken this policy for public routes.
 - Before reporting completion, distinguish local build checks, host Docker build
   and running-browser verification. The Chinese HTML guide must use real screenshots.
+
+## Resource UI conventions
+
+- Before editing a resource page, compare its nearest shipped peers. Use Volumes
+  (`ui/src/pages/volumes.tsx`) for storage status and filters, Actions and
+  Procedures for selection and Execute, and Images (`ui/src/pages/images.tsx`)
+  for a server-scoped combination. Use `Page`, Mantine controls, Lucide icons
+  from `ICONS` when available, and `ResourceLink` for related resources.
+- Always render shared inventory states through `ResourceStatus` in
+  `ui/src/components/resource-status.tsx`. This is the single source of truth for
+  exact Mantine color tokens, default badge variant, text case and 100px minimum
+  width. In Use and Available have different meanings from Unknown. History is
+  a separate retention marker. Add new states centrally. Never approximate a
+  peer's colors from a screenshot or a color name, or override the variant locally.
+- For selectable lists use `mogh_ui` DataTable with controlled `selectOptions`,
+  stable row keys and `SortableHeader`. Use the shared `ExecuteMenu` in
+  `ui/src/components/execute-menu.tsx` or `resources/batch-executions.tsx`.
+  Disable Execute without selection. Keep destructive actions last, red and
+  separated. Match row and bulk permissions. Confirm scope, exclude hidden
+  selections, report partial failures, and revalidate protection on the server.
+- Show human-readable names and tags. Keep internal image IDs and SHA digests
+  out of visible lists, tooltips, dialogs and success messages. Distinguish
+  untagged images by size and creation time when reviewing operations.
+- Verify light and dark mode and a narrow viewport. Compare computed background
+  and foreground colors, dimensions and variant with the reference status in
+  the same theme. Check filtering, select-all, disabled and mixed-protection
+  states and dialog cancellation. Check existing consumers after shared edits.
 
 ## Local CI/CD and deployment authorization
 

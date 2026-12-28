@@ -16,10 +16,9 @@ import {
   Stack,
   Text,
   TextInput,
-  useMatches,
 } from "@mantine/core";
 import { Types } from "komodo_client";
-import { ChevronDown } from "lucide-react";
+import { ExecuteMenu } from "@/components/execute-menu";
 import { FC, useState } from "react";
 import { sendCopyNotification } from "mogh_ui";
 
@@ -36,8 +35,12 @@ export default function BatchExecutions<T extends Request>({
 }: BatchExecutionsProps<T>) {
   const pageAccess = usePageAccess("Containers");
   executions = executions.filter(([operation]) => {
-    if (["BatchPruneContainers", "BatchPruneSystem"].includes(operation)) return pageAccess.canWrite;
-    if (/^Batch(Start|Restart|Stop|Pause|Unpause)AllContainers$/.test(operation)) return pageAccess.canExecute;
+    if (["BatchPruneContainers", "BatchPruneSystem"].includes(operation))
+      return pageAccess.canWrite;
+    if (
+      /^Batch(Start|Restart|Stop|Pause|Unpause)AllContainers$/.test(operation)
+    )
+      return pageAccess.canExecute;
     return true;
   });
   const [execution, setExecution] = useState<T>();
@@ -72,65 +75,47 @@ function BatchExecutionsDropdownMenu<T extends Request>({
   onSelect: (item: T) => void;
   disabled: boolean;
 }) {
-  const width = useMatches({
-    base: "target",
-    xs: 250,
-  });
   return (
-    <Menu position="bottom-start" offset={16} disabled={disabled} width={width}>
-      <Menu.Target>
-        <Button
-          leftSection={<ICONS.Execution size="1rem" />}
-          rightSection={<ChevronDown size="1rem" />}
-          disabled={disabled}
-          w={{ base: "100%", sm: "fit-content" }}
+    <ExecuteMenu disabled={disabled}>
+      {type === "ResourceSync" && (
+        <Menu.Item
+          onClick={() => onSelect("RefreshResourceSyncPending" as any)}
+          renderRoot={(props) => <Button fullWidth {...props} />}
         >
-          Execute
-        </Button>
-      </Menu.Target>
-      <Menu.Dropdown>
-        <Stack gap="xs" p="sm">
-          {type === "ResourceSync" && (
-            <Menu.Item
-              onClick={() => onSelect("RefreshResourceSyncPending" as any)}
-              renderRoot={(props) => <Button fullWidth {...props} />}
-            >
-              Refresh
-            </Menu.Item>
+          Refresh
+        </Menu.Item>
+      )}
+
+      {executions.map(([execution, Icon]) => (
+        <Menu.Item
+          key={execution}
+          leftSection={<Icon size="1rem" />}
+          onClick={() => onSelect(execution)}
+          renderRoot={(props) => <Button fullWidth {...props} />}
+        >
+          {fmtUpperCamelcase(
+            execution.replaceAll("Batch", "").replaceAll(type, ""),
           )}
+        </Menu.Item>
+      ))}
 
-          {executions.map(([execution, Icon]) => (
-            <Menu.Item
-              key={execution}
-              leftSection={<Icon size="1rem" />}
-              onClick={() => onSelect(execution)}
-              renderRoot={(props) => <Button fullWidth {...props} />}
-            >
-              {fmtUpperCamelcase(
-                execution.replaceAll("Batch", "").replaceAll(type, ""),
-              )}
-            </Menu.Item>
-          ))}
+      <Divider />
 
-          <Divider />
-
-          <Menu.Item
-            onClick={() => onSelect(`Delete${type}` as any)}
-            renderRoot={(props) => (
-              <Button
-                variant="filled"
-                color="red"
-                leftSection={<ICONS.Delete size="1rem" />}
-                fullWidth
-                {...props}
-              />
-            )}
-          >
-            Delete
-          </Menu.Item>
-        </Stack>
-      </Menu.Dropdown>
-    </Menu>
+      <Menu.Item
+        onClick={() => onSelect(`Delete${type}` as any)}
+        renderRoot={(props) => (
+          <Button
+            variant="filled"
+            color="red"
+            leftSection={<ICONS.Delete size="1rem" />}
+            fullWidth
+            {...props}
+          />
+        )}
+      >
+        Delete
+      </Menu.Item>
+    </ExecuteMenu>
   );
 }
 

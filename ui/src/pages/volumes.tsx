@@ -1,3 +1,4 @@
+import { ResourceStatus, volumeColors } from "@/components/resource-status";
 import { detect } from "@/resources/stack/persistence";
 import { useState, Fragment, type ReactNode } from "react";
 import {
@@ -86,15 +87,6 @@ type Data = {
 const options = (items: Item[] = []) =>
   items.map((i) => ({ label: i.name, value: i.id }));
 const api = <T,>(body: unknown) => access<T>("storage", body);
-const colors: Record<string, string> = {
-  Available: "blue",
-  Attached: "yellow",
-  Conflict: "red",
-  Missing: "red",
-  Pending: "orange",
-  "In Use": "green",
-  Unknown: "gray",
-};
 const types = [
   { value: "bind", label: "Directory" },
   { value: "volume", label: "Docker Volume" },
@@ -540,7 +532,7 @@ function Manager({
               w={140}
               placeholder="All statuses"
               clearable
-              data={Object.keys(colors)}
+              data={Object.keys(volumeColors)}
               value={status}
               onChange={setStatus}
             />
@@ -628,12 +620,7 @@ function Manager({
                         (v.referenced ? "External / restricted" : "—")}
                     </Table.Td>
                     <Table.Td>
-                      <Badge
-                        miw={100}
-                        color={list.isError ? "gray" : colors[v.status]}
-                      >
-                        {list.isError ? "Unknown" : v.status}
-                      </Badge>
+                      <ResourceStatus status={list.isError ? "Unknown" : v.status} />
                     </Table.Td>
                     <Table.Td>
                       <Menu position="bottom-end">
