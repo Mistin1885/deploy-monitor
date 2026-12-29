@@ -107,6 +107,7 @@ pub async fn stack_git_token(
       )
     });
   }
+  crate::access::check_owner_git(&stack.owner_group_id, &stack.config.git_account, false).await?;
   git_token(
     &stack.config.git_provider,
     &stack.config.git_account,

@@ -212,7 +212,10 @@ impl Resolve<WriteArgs> for WriteStackFileContents {
       PermissionLevel::Write.into(),
     )
     .await?;
-    if !stack.config.files_on_host && !stack.config.repo.is_empty() { crate::access::check_git(user, &stack.config.git_account, true).await?; }
+    if !stack.config.files_on_host && !stack.config.repo.is_empty() {
+      crate::access::check_owner_git(&stack.owner_group_id, &stack.config.git_account, true).await?;
+      crate::access::check_git(user, &stack.config.git_account, true).await?;
+    }
 
 
     if !stack.config.files_on_host

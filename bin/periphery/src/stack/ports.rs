@@ -51,13 +51,13 @@ pub fn rewrite(config: &str, overrides: &[StackPortOverride]) -> anyhow::Result<
     Ok(document)
 }
 
-pub fn apply(stack: &Stack, config: &str) -> anyhow::Result<(String, PathBuf)> {
-    apply_mode(stack, config, false)
+pub fn apply(stack: &Stack, config: &str, storage_admin: bool) -> anyhow::Result<(String, PathBuf)> {
+    apply_mode(stack, config, false, storage_admin)
 }
-pub fn apply_mode(stack: &Stack, config: &str, restore: bool) -> anyhow::Result<(String, PathBuf)> {
+pub fn apply_mode(stack: &Stack, config: &str, restore: bool, storage_admin: bool) -> anyhow::Result<(String, PathBuf)> {
     if stack.id.is_empty() || !stack.id.bytes().all(|b| b.is_ascii_alphanumeric()) { bail!("Invalid deployment ID"); }
     let mut document = rewrite(config, &stack.config.port_overrides)?;
-    super::storage::apply(stack, &mut document, restore)?;
+    super::storage::apply(stack, &mut document, restore, storage_admin)?;
     super::network::rewrite(stack, &mut document)?;
     let resolved = serde_yaml_ng::to_string(&document)?;
     rewrite(&resolved, &[])?;

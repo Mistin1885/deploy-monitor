@@ -2,16 +2,16 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { navigationPaths } from '../src/components/permissions/navigation-policy.ts';
 const resource = (type:string, level='Read', specific:string[]=[]) => ({target:{type},permission:{level,specific}});
-test('a shared deployment shows deployments without unrelated resources or settings', () => {
+test('a shared deployment shows deployments without unrelated resources or admin pages', () => {
  const paths=navigationPaths(false,[resource('Stack','Write',['Logs','Terminal'])],[],{Dashboard:'Read',Terminals:'Read'});
- assert.deepEqual([...paths].sort(),['/','/alerts','/deployments','/terminals','/updates'].sort());
+ assert.deepEqual([...paths].sort(),['/','/alerts','/deployments','/terminals','/updates','/settings'].sort());
 });
 test('no memberships or page grants hides every restricted entry, including initial load', () => {
- assert.deepEqual([...navigationPaths(false,[],[])],[]);
+ assert.deepEqual([...navigationPaths(false,[],[])],['/settings']);
 });
 test('attach-only host does not reveal Servers or Containers; creation keeps deployment entry', () => {
  const paths=navigationPaths(false,[resource('Server','None',['Attach'])],['Stack']);
- assert.deepEqual([...paths],['/deployments']);
+ assert.deepEqual([...paths],['/deployments','/settings']);
 });
 test('alerter rights expose Settings without granting platform administration', () => {
  const paths=navigationPaths(false,[resource('Alerter')],[]);
@@ -25,7 +25,7 @@ test('admins retain all navigation and revoked grants disappear', () => {
 
 test('feature grants intersect resources and revoke independently', () => {
  const pages={Dashboard:'Read',Containers:'Write',Terminals:'Write'};
- assert.deepEqual([...navigationPaths(false,[],[],pages)],['/']);
+ assert.deepEqual([...navigationPaths(false,[],[],pages)],['/','/settings']);
  const resources=[resource('Server','Read',['Terminal'])];
  assert.ok(navigationPaths(false,resources,[],pages).has('/containers'));
  assert.ok(navigationPaths(false,resources,[],pages).has('/terminals'));

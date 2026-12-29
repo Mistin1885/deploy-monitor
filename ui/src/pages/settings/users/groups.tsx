@@ -45,12 +45,12 @@ export default function SettingsUserGroups({
           {
             header: "Members",
             accessorFn: (group) =>
-              group.everyone ? "Everyone" : (group.users ?? []).length,
+              group.system === "unassigned-v1" ? "Unassigned users" : group.everyone ? "Everyone" : (group.users ?? []).length,
           },
           {
             header: "Delete",
             cell: ({ row: { original: group } }) => (
-              <DeleteUserGroup group={group} />
+              group.system === "unassigned-v1" ? null : <DeleteUserGroup group={group} />
             ),
           },
         ]}

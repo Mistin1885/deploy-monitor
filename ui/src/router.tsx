@@ -14,6 +14,7 @@ import { MoghAuth } from "komodo_client";
 import App from "@/app";
 
 const Login = lazy(() => import("@/pages/login"));
+const Guide = lazy(() => import("@/pages/guide"));
 const UserDisabled = lazy(() => import("@/pages/user-disabled"));
 const Settings = lazy(() => import("@/pages/settings"));
 const Updates = lazy(() => import("@/pages/updates"));
@@ -67,6 +68,7 @@ export const Router = () => {
       <Routes>
         <Route path="login" element={<Login />} />
         <Route element={<RequireAuth />}>
+          <Route path="/help" element={<Guide />} />
           <Route path="/" element={<App />}>
             <Route path="" element={<PageAccess page="Dashboard"><Dashboard /></PageAccess>} />
             <Route path="containers" element={<PageAccess page="Containers"><Containers /></PageAccess>} />

@@ -33,6 +33,21 @@ are not authorization sources. Retained legacy records are audit/migration data.
   Ownership transfers and group policy/membership management require platform
   administration.
 
+## Member defaults
+
+On the first upgrade with group access active, ordinary groups receive the
+four page grants, creation of Deployments, Procedures and Servers, maintenance
+of their own resources, and Attach for server target selection. New groups
+start with the same grants. Later administrator changes survive restarts.
+Other groups’ resources, host terminal access, credentials, Images and platform
+administration are not granted by these defaults. Existing grants remain additive.
+
+Accounts without explicit membership share a reserved Default group. Its name
+gets a suffix if already taken. Membership is calculated on each access check.
+Joining a group drops fallback access immediately. Leaving the last group restores
+it. Resources remain with their owner group. Explicit Everyone grants still apply.
+Use separate groups for sensitive workloads and disable accounts to revoke access.
+
 ## Execution boundaries
 
 Grant Server **Attach with No role** to allow deployment target selection without
@@ -96,7 +111,7 @@ Stack resource type; the API value stays Stack.
 
 Settings → Users → User Groups → a group → Page access configures these gates.
 Saving requires the exact group name. Changes are audited; Admins has protected,
-explicit page grants. New groups start at No access for all three features.
+explicit page grants. New groups start with the member defaults above.
 
 | Feature | Viewer | Operator | Maintainer |
 | --- | --- | --- | --- |
@@ -130,3 +145,24 @@ previous explicit group grants. A transfer changes no files or mounts.
 
 In a deployment's header use Owner Group → Change and confirm its name. This
 does not transfer its volumes, revoke separate shares or redeploy containers.
+
+## Member settings
+
+Members can browse Tags, edit their own tags and create tags when enabled.
+Alerters requires a resource or creation grant. Providers lists only allowed
+GitHub aliases and access levels. Members with deployment creation rights
+can add a new HTTPS GitHub credential to an explicit non-system team.
+The server creates a unique account and adds only a read grant to the selected
+group. All group members can use it. Use a fine-grained GitHub token restricted
+to the intended repositories with Contents read-only. The service checks token
+format, not upstream scopes. Administrators retain credential access, rotation,
+removal, write grants, registry settings and all global settings.
+
+Account labels may repeat. Each member account has a unique alias and a
+creation-time username. Deployment selectors display the label, creator,
+short suffix, owner group and that group's grant. Older accounts retain
+their existing usernames. A group needs its own grant even when a member
+has access through another group. Changing the owner clears the draft
+selection. Grant the destination group access before transferring a
+Git-backed deployment. Existing deployments using unassigned credentials
+may need a grant before the next refresh or deploy.

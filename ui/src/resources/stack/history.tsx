@@ -1,3 +1,4 @@
+import { StorageAdvice } from "./storage-advice";
 import { ReactNode, useState } from "react";
 import { Alert, Badge, Button, Code, Group, Modal, Stack, Table, Text, TextInput } from "@mantine/core";
 import { useExecute, usePermissions, useRead } from "@/lib/hooks";
@@ -44,7 +45,7 @@ export default function DeploymentHistory({ id, titleOther }: { id: string; titl
       {!entries.length && <Text c="dimmed">No retained builds yet. Enable Pre Build Images and deploy the complete application to create the first version.</Text>}
       <details className={classes.details}><summary>What does a restore include?</summary><Text size="sm" mt="xs">Saved images and Compose settings are restored on the original server, without fetching Git or pulling newer images. Database contents and host-mounted files are not rolled back.</Text></details>
       <Modal opened={selected !== null} onClose={() => setSelected(null)} title={selected ? `Deploy ${selected}` : "Build & Deploy"}>
-        <Stack><Text>{selected ? `Replace the running image set of ${stack?.name} with version ${selected}?` : `Build the configured source and deploy ${stack?.name}?`}</Text><Text size="sm" c="dimmed">Services may briefly restart. Database contents and host-mounted files are not rolled back.</Text><Button loading={isPending} disabled={busy} onClick={() => run(selected || undefined)}>Confirm deployment</Button></Stack>
+        <Stack><StorageAdvice /><Text>{selected ? `Replace the running image set of ${stack?.name} with version ${selected}?` : `Build the configured source and deploy ${stack?.name}?`}</Text><Text size="sm" c="dimmed">Services may briefly restart. Database contents and host-mounted files are not rolled back.</Text><Button loading={isPending} disabled={busy} onClick={() => run(selected || undefined)}>Confirm deployment</Button></Stack>
       </Modal>
     </Stack>
   </Section>;

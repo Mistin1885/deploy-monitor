@@ -192,6 +192,23 @@ before registering the storage location. Verify the disk is mounted and
 ownership matches the workload UID/GID. Existing directories are never chowned.
 Use Settings → Users → Page access → Volumes for each group, grant target
 server Attach for creation, and grant deployment Write for mount changes.
-Save stages mappings. Deploy applies them. Detaching restores the source
-Compose settings on the next normal deployment. Unregister preserves data.
+Save stages mappings. Deploy applies them. Detaching exposes the original
+Compose request to validation on the next normal deployment. Unregister preserves data.
+
+Set `DM_STORAGE_ROOT=/data/internal_service` in `servicemonitor/.env` to override
+the storage root (shown with its default). New directories use
+`<root>/volumes/<name>`. Use a dedicated directory below /data or /mnt.
+Changing the root never moves existing data. Review existing mappings first.
+
+For ordinary users, Deploy, History and Run require every persistent Compose
+mount (including read-only mounts) to match a registered directory under this
+root attached to the same deployment, service and target. A path alone is
+insufficient. Use Deployment → Volumes → Attach volume. Omit the mount in
+Compose or use a managed host variable. For a different source, migrate data
+first and confirm the exact resolved source under Environment variables &
+replacement. Stateless services and tmpfs require no registration. Inherited
+volumes_from mounts are rejected. Review image-declared VOLUME paths separately.
+Platform admins retain custom Compose sources, imports, storage locations and
+Docker volumes. Built-in automation identities do not get this exception.
+Existing containers continue using their current storage until redeployed.
 Use compatible database backups and verify actual writes before retiring old data.

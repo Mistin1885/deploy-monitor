@@ -61,7 +61,7 @@ export default function UserTable({
     },
   ];
 
-  if (groupAccess) columns.splice(2,0,{header:"Groups",cell:({row})=>groups.filter(g=>g.everyone||g.users?.includes(row.original._id?.$oid??"" )).map(g=>g.name).join(", ")||"No groups"});
+  if (groupAccess) columns.splice(2,0,{header:"Groups",cell:({row})=>groups.filter(g=>g.everyone||g.users?.includes(row.original._id?.$oid??"")||(g.system==="unassigned-v1"&&!groups.some(other=>other.users?.includes(row.original._id?.$oid??"")))).map(g=>g.name).join(", ")||"No groups"});
 
   if (onUserRemove) {
     columns.push({

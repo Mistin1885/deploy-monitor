@@ -53,6 +53,11 @@ use crate::{
 
 use super::{ExecuteArgs, ExecuteRequest};
 
+// Internal service accounts can execute jobs but cannot waive storage policy.
+fn storage_admin(user: &User) -> bool {
+  user.admin && !User::is_service_user(&user.id)
+}
+
 impl super::BatchExecute for BatchDeployStack {
   type Resource = Stack;
   fn single_request(stack: String) -> ExecuteRequest {
@@ -121,6 +126,9 @@ impl Resolve<ExecuteArgs> for DeployStack {
     .await?;
 
     swarm_or_server.verify_has_target()?;
+    if !stack.config.swarm_id.is_empty() && !storage_admin(user) {
+      return Err(anyhow!("Managed volumes require a Server deployment. Contact an administrator for legacy Swarm stacks.").into());
+    }
     if self.release_version.is_some() && self.build_version.is_some() {
       return Err(anyhow::anyhow!("Choose either a retained version or a new build version").into());
     }
@@ -223,6 +231,7 @@ impl Resolve<ExecuteArgs> for DeployStack {
         periphery_client(server)
           .await?
           .request(ComposeUp {
+            storage_admin: storage_admin(user),
             release_version: self.release_version,
             build_version: self.build_version,
             stack: stack.clone(),
@@ -1399,6 +1408,7 @@ impl Resolve<ExecuteArgs> for RunStackService {
     let log = periphery_client(&server)
       .await?
       .request(ComposeRun {
+        storage_admin: storage_admin(user),
         stack,
         repo,
         git_token,

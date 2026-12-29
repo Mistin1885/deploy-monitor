@@ -1,6 +1,7 @@
+import { gitOptions, type ScopedAccount } from "./git-accounts";
 import { access, useAccess } from "@/components/permissions/access-api";
 import { useQuery } from "@tanstack/react-query";
-import { useRead } from "@/lib/hooks";
+import { useRead, useUser } from "@/lib/hooks";
 import { ConfigItem } from "mogh_ui";
 import { Select, SelectProps } from "@mantine/core";
 
@@ -8,6 +9,7 @@ export interface AccountSelectorProps extends Omit<SelectProps, "onSelect"> {
   disabled: boolean;
   type: "Server" | "Builder" | "None";
   id?: string;
+  ownerGroup?: string | null;
   accountType: "git" | "docker";
   provider: string;
   selected: string | undefined;
@@ -21,6 +23,7 @@ export default function AccountSelector({
   type,
   id,
   accountType,
+  ownerGroup,
   provider,
   selected,
   onSelect,
@@ -28,30 +31,41 @@ export default function AccountSelector({
   showLabel,
   ...selectProps
 }: AccountSelectorProps) {
-  const scoped = useAccess().data?.active && accountType === "git";
-  const permitted = useQuery({queryKey:["group-git-accounts"],queryFn:()=>access<{username:string;domain:string}[]>("git-accounts"),enabled:!!scoped});
+  const user = useUser().data;
+  const active = useAccess().data?.active;
+  const scoped = accountType === "git" && (!user?.admin || active);
+  const permitted = useQuery({
+    queryKey: ["group-git-accounts", user?._id?.$oid],
+    queryFn: () => access<ScopedAccount[]>("git-accounts"),
+    enabled: !!scoped && !!user,
+    refetchInterval: 15000,
+  });
   const [dbRequest, configRequest]:
     | ["ListGitProviderAccounts", "ListGitProvidersFromConfig"]
     | ["ListImageRegistryAccounts", "ListImageRegistriesFromConfig"] =
     accountType === "git"
       ? ["ListGitProviderAccounts", "ListGitProvidersFromConfig"]
       : ["ListImageRegistryAccounts", "ListImageRegistriesFromConfig"];
-  const dbAccounts = useRead(dbRequest, {}, {enabled:!scoped}).data?.filter(
-    (account) => account.domain === provider,
-  );
+  const dbAccounts = useRead(
+    dbRequest,
+    {},
+    { enabled: !!user?.admin && !scoped },
+  ).data?.filter((account) => account.domain === provider);
   const configParams =
     type === "None" ? {} : { target: id ? { type, id } : undefined };
-  const configProviders = useRead(configRequest, configParams, {enabled:!scoped}).data?.filter(
-    (_provider) => _provider.domain === provider,
-  );
+  const configProviders = useRead(configRequest, configParams, {
+    enabled: !!user?.admin && !scoped,
+  }).data?.filter((_provider) => _provider.domain === provider);
 
-  const _accounts = new Set<string>(scoped ? permitted.data?.filter(a=>a.domain===provider).map(a=>a.username) : []);
-  for (const account of dbAccounts ?? []) {
+  const _accounts = new Set<string>();
+  for (const account of user?.admin && !scoped ? (dbAccounts ?? []) : []) {
     if (account.username) {
       _accounts.add(account.username);
     }
   }
-  for (const provider of configProviders ?? []) {
+  for (const provider of user?.admin && !scoped
+    ? (configProviders ?? [])
+    : []) {
     for (const account of provider.accounts ?? []) {
       _accounts.add(account.username);
     }
@@ -65,9 +79,18 @@ export default function AccountSelector({
       label={showLabel && "Account"}
       value={selected || "None"}
       onChange={(value) => value && onSelect(value === "None" ? "" : value)}
-      disabled={disabled}
-      data={accounts}
-      w="fit-content"
+      disabled={disabled || (!!scoped && ownerGroup === null)}
+      data={
+        scoped
+          ? [
+              { value: "None", label: "None" },
+              ...gitOptions(permitted.data ?? [], provider, ownerGroup),
+            ]
+          : accounts
+      }
+      searchable={!!scoped}
+      w={scoped ? { base: "100%", sm: 400 } : "fit-content"}
+      maw="100%"
       placeholder="Select account"
       {...selectProps}
     />

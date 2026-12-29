@@ -9,7 +9,16 @@ use std::{collections::BTreeMap,fs,path::{Path,PathBuf},os::unix::fs::MetadataEx
 use tokio::sync::RwLock;
 
 static LOCK:RwLock<()> = RwLock::const_new(());
-const DEFAULT:&str="/data/internal_service/volumes";
+const DEFAULT_LOCATION: &str = "Default Storage";
+
+fn storage_root() -> String {
+    std::env::var("DM_STORAGE_ROOT").unwrap_or_else(|_| "/data/internal_service".into())
+}
+
+fn managed_directory(v: &Volume, root: &str) -> bool {
+    v.kind == "bind" && valid_path(&v.source) && v.source != root
+        && Path::new(&v.source).starts_with(root)
+}
 
 #[derive(Default,Serialize,Deserialize)]
 struct Registry {
@@ -57,7 +66,14 @@ fn load()->anyhow::Result<Registry>{
         Err(e) if e.kind()==std::io::ErrorKind::NotFound=>Registry::default(),
         Err(e)=>return Err(e.into())
     };
-    db.locations.insert("Default Storage".into(),DEFAULT.into());
+    let root = storage_root();
+    ensure!(valid_path(&root) && (root.starts_with("/data/") || root.starts_with("/mnt/")),
+        "DM_STORAGE_ROOT must be a directory under /data or /mnt");
+    let default = format!("{root}/volumes");
+    if db.locations.get(DEFAULT_LOCATION).is_some_and(|old| old != &default) {
+        db.disks.remove(DEFAULT_LOCATION);
+    }
+    db.locations.insert(DEFAULT_LOCATION.into(), default);
     Ok(db)
 }
 fn save(db:&Registry)->anyhow::Result<()> {super::releases::private_write(&path(),&serde_json::to_vec(db)?)}
@@ -174,6 +190,7 @@ impl Request {
             }
             row["mounts"]=json!(mounts);
             row["status"]=json!(status);
+            row["attachable"]=json!(self.admin || managed_directory(v, &storage_root()));
             row["write"]=json!(self.allowed(v,"attach"));
             row["execute"]=json!(self.allowed(v,"refresh"));
             row["path"]=json!(inv.named.get(&v.source).unwrap_or(&v.source));
@@ -201,7 +218,9 @@ impl Request {
             sources.sort();sources.dedup();
             candidates=sources.into_iter().filter(|s|!db.volumes.iter().any(|v|&v.source==s)).collect();
         }
-        json!({"rows":rows,"locations":db.locations,"candidates":candidates,"projects":self.projects.iter().filter(|p|p.write).map(|p|json!({"id":p.id,"name":p.name})).collect::<Vec<_>>()})
+        let mut locations = db.locations.clone();
+        if !self.admin { locations.retain(|name, _| name == DEFAULT_LOCATION); }
+        json!({"rows":rows,"locations":locations,"candidates":candidates,"projects":self.projects.iter().filter(|p|p.write).map(|p|json!({"id":p.id,"name":p.name})).collect::<Vec<_>>()})
     }
 }
 async fn measure(v:&Volume)->anyhow::Result<u64>{
@@ -296,11 +315,16 @@ impl Resolve<crate::api::Args> for ManagedStorage{
             }
             if matches!(op,"create"|"import"){
                 ensure!(op=="create"||r.admin,"Only administrators can import");
+                ensure!(r.admin || (i.kind == "bind" && i.location == DEFAULT_LOCATION && i.source.is_empty()),
+                    "Create a Directory in Default Storage. Custom locations and Docker volumes require an administrator.");
                 let id=uuid::Uuid::new_v4().simple().to_string();
                 let source=if op=="import"{i.source.clone()}else if i.kind=="bind"{
                     let root=db.locations.get(&i.location).context("Select a storage location")?;
                     ensure!(safe_dir(root),"Unsafe storage root");
-                    if root==DEFAULT&&!db.disks.contains_key(&i.location){fs::create_dir_all(root)?;}
+                    if i.location == DEFAULT_LOCATION && !db.disks.contains_key(&i.location) {
+                        if root.starts_with("/mnt/") { device(&storage_root())?; }
+                        fs::create_dir_all(root)?;
+                    }
                     let disk=device(root)?;
                     ensure!(db.disks.get(&i.location).is_none_or(|d|*d==disk),"Storage disk changed. Verify the mount.");
                     db.disks.insert(i.location.clone(),disk);
@@ -358,6 +382,8 @@ impl Resolve<crate::api::Args> for ManagedStorage{
                             v.mounts.retain(|x|!same(x));
                             db.retired.push(old);
                         }else{
+                            ensure!(r.admin || managed_directory(&v, &storage_root()),
+                                "Attach a Directory under Default Storage. Other storage requires an administrator.");
                             ensure!(exists(&v,&inv)&&valid_name(&m.service)&&valid_path(&m.target)&&!["/proc","/sys","/dev","/var/run/docker.sock","/run/docker.sock"].iter().any(|x|overlap(x,&m.target)),"Check source, service and absolute container directory");
                             ensure!(valid_env(&m.host_env)&&valid_env(&m.app_env)&& (m.host_env.is_empty()||v.kind=="bind"&&m.app_env!=m.host_env),"Invalid path variable");
                             ensure!(v.sharing!="Read only"||m.readonly,"This volume requires read-only access");
@@ -401,8 +427,32 @@ pub async fn prepare(stack:&mut Stack)->anyhow::Result<tokio::sync::RwLockReadGu
     }
     Ok(lease)
 }
-pub fn apply(stack:&Stack,doc:&mut Value,restore:bool)->anyhow::Result<()>{
-    rewrite(&load()?,&stack.id,doc,restore)
+pub fn apply(stack: &Stack, doc: &mut Value, restore: bool, storage_admin: bool) -> anyhow::Result<()> {
+    let db = load()?;
+    rewrite(&db, &stack.id, doc, restore)?;
+    enforce_storage(&db, &stack.id, doc, storage_admin, &storage_root())
+}
+
+// Check the final Compose document after environment expansion, replacements
+// and history reconciliation. A path prefix alone never grants access.
+fn enforce_storage(db: &Registry, id: &str, doc: &mut Value, admin: bool, root: &str) -> anyhow::Result<()> {
+    if admin { return Ok(()); }
+    for (name, service) in doc["services"].as_object().context("Invalid Compose services")? {
+        ensure!(service["volumes_from"].is_null() || service["volumes_from"].as_array().is_some_and(Vec::is_empty),
+            "Service {name}: volumes_from is not allowed. Attach each directory in Volumes.");
+        if service["volumes"].is_null() { continue; }
+        for entry in service["volumes"].as_array().context("Invalid Compose volumes")? {
+            if entry["type"] == "tmpfs" { continue; }
+            let target = entry["target"].as_str().context("Missing container volume target")?;
+            ensure!(entry["type"] == "bind" && db.volumes.iter().any(|v| {
+                managed_directory(v, root) && entry["source"] == v.source && v.mounts.iter().any(|m|
+                    m.stack == id && m.service == *name && m.target == target && entry["read_only"] == m.readonly)
+            }), "Service {name} → {target}: unmanaged storage. Open Volumes, create or select a Directory under {root}, attach it to this service and target, then deploy again. Review existing data before replacing a source.");
+        }
+    }
+    // No named mounts remain. Compose should not create unused project volumes.
+    if let Some(map) = doc.as_object_mut() { map.remove("volumes"); }
+    Ok(())
 }
 fn rewrite(db:&Registry,id:&str,doc:&mut Value,restore:bool)->anyhow::Result<()>{
     if restore {
@@ -422,7 +472,7 @@ fn rewrite(db:&Registry,id:&str,doc:&mut Value,restore:bool)->anyhow::Result<()>
             if let Some(x)=existing{
                 let mut original=string(&x["source"]);
                 if x["type"]=="volume"&&let Some(actual)=doc["volumes"][&original]["name"].as_str(){original=actual.to_owned();}
-                ensure!(restore||original==v.source&&x["type"]==v.kind||!m.replace.is_empty()&&m.replace==original,"Compose source changed at {}. Review and explicitly replace it in Volumes.",m.target);
+                ensure!(restore||original==v.source&&x["type"]==v.kind||!m.replace.is_empty()&&m.replace==original,"Compose source changed for {} at {}. Review and explicitly replace it in Volumes.",m.service,m.target);
                 ensure!(restore||x["read_only"]!=true||m.readonly||!m.replace.is_empty(),"Explicit confirmation required to make a read-only mount writable");
             }
             if named{
@@ -486,6 +536,55 @@ mod tests{
         r.admin=true;
         assert!(r.allowed(&v,"edit"));
     }
+    #[test]
+    fn strict_storage_checks_final_mounts() {
+        let root = "/data/internal_service";
+        let db = Registry::default();
+        for entry in [
+            json!({"type":"bind","source":"/data/app","target":"/app"}),
+            json!({"type":"bind","source":"/data/internal_service/other","target":"/app","read_only":true}),
+            json!({"type":"volume","source":"db","target":"/app"}),
+            json!({"type":"volume","target":"/app"}),
+        ] {
+            let mut doc = json!({"services":{"web":{"volumes":[entry]}}});
+            let err = enforce_storage(&db, "a", &mut doc, false, root).unwrap_err();
+            assert!(err.to_string().contains("web → /app"));
+            let before = doc.clone();
+            enforce_storage(&db, "a", &mut doc, true, root).unwrap();
+            assert_eq!(doc, before);
+        }
+        let mut doc = json!({"services":{"web":{"volumes_from":["other"]}}});
+        assert!(enforce_storage(&db, "a", &mut doc, false, root).is_err());
+        let mut doc = json!({"services":{"web":{},"cache":{"volumes":[{"type":"tmpfs","target":"/tmp"}]}}});
+        enforce_storage(&db, "a", &mut doc, false, root).unwrap();
+    }
+
+    #[test]
+    fn strict_mapping_requires_matching_registry_and_root_even_on_restore() {
+        let mut db = Registry::default();
+        let root = "/data/internal_service";
+        let mut doc = json!({"services":{"db":{"volumes":[{"type":"volume","source":"pg","target":"/db"}]}},
+                             "volumes":{"pg":{"name":"project_pg"}}});
+        let mut v: Volume = serde_json::from_value(json!({
+            "id":"abc","name":"pg","kind":"bind","source":"/data/internal_service/volumes/pg",
+            "device":0,"sharing":"Exclusive","description":"","groups":[],"history":[],"created":0,
+            "mounts":[{"stack":"a","service":"db","target":"/db","replace":"project_pg"}]
+        })).unwrap();
+        assert!(managed_directory(&v, root));
+        assert!(!managed_directory(&v, "/data/internal"));
+        db.volumes.push(v.clone());
+        rewrite(&db, "a", &mut doc, false).unwrap();
+        enforce_storage(&db, "a", &mut doc, false, root).unwrap();
+        assert!(doc.get("volumes").is_none());
+        assert!(enforce_storage(&db, "b", &mut doc, false, root).is_err());
+        assert!(enforce_storage(&db, "a", &mut doc, false, "/mnt/new").is_err());
+        v.source = "/data/internal_service_old/pg".into();
+        db.volumes[0] = v;
+        rewrite(&db, "a", &mut doc, true).unwrap();
+        assert!(enforce_storage(&db, "a", &mut doc, false, root).is_err());
+        enforce_storage(&db, "a", &mut doc, true, root).unwrap();
+    }
+
     #[test]fn managed(){
         let m=Mount{stack:"a".into(),service:"db".into(),target:"/db".into(),app_env:"DB_DIR".into(),..Default::default()};
         let mut db=Registry::default();

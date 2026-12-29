@@ -37,7 +37,7 @@ impl Resolve<WriteArgs> for CreateUserGroup {
           .status_code(StatusCode::FORBIDDEN),
       );
     }
-    let user_group = UserGroup {
+    let mut user_group = UserGroup {
       name: self.name,
       owned: crate::access::owner_permissions(),
       id: Default::default(),
@@ -47,6 +47,7 @@ impl Resolve<WriteArgs> for CreateUserGroup {
       updated_at: komodo_timestamp(),
       ..Default::default()
     };
+    if crate::access::active() { crate::access::enable_member_features(&mut user_group); }
     let _access_guard = crate::access::MUTATION.lock().await;
     let db = db_client();
     let id = db
@@ -128,6 +129,9 @@ impl Resolve<WriteArgs> for DeleteUserGroup {
     let _access_guard = crate::access::MUTATION.lock().await;
     crate::access::protect_group(&self.id, None).await?;
     if crate::access::active() && crate::access::owned_count(&self.id).await? > 0 { return Err(anyhow!("Transfer owned resources before deleting this group").into()); }
+    if crate::access::active() && crate::access::group(&self.id).await?.system == crate::access::FALLBACK {
+      return Err(anyhow!("The default group is reserved for users without explicit membership").into());
+    }
     let db = db_client();
 
     let ug = find_one_by_id(&db.user_groups, &self.id)
@@ -173,6 +177,9 @@ impl Resolve<WriteArgs> for AddUserToUserGroup {
     }
 
     let _access_guard = crate::access::MUTATION.lock().await;
+    if crate::access::active() && crate::access::group(&self.user_group).await?.system == crate::access::FALLBACK {
+      return Err(anyhow!("The default group is reserved for users without explicit membership").into());
+    }
     let db = db_client();
 
     let filter = match ObjectId::from_str(&self.user) {
@@ -288,6 +295,9 @@ impl Resolve<WriteArgs> for SetUsersInUserGroup {
     }
 
     let _access_guard = crate::access::MUTATION.lock().await;
+    if crate::access::active() && crate::access::group(&self.user_group).await?.system == crate::access::FALLBACK {
+      return Err(anyhow!("The default group is reserved for users without explicit membership").into());
+    }
     let db = db_client();
 
     let all_users = find_collect(&db.users, None, None)
@@ -349,6 +359,9 @@ impl Resolve<WriteArgs> for SetEveryoneUserGroup {
 
     let _access_guard = crate::access::MUTATION.lock().await;
     crate::access::protect_group(&self.user_group, None).await?;
+    if crate::access::active() && crate::access::group(&self.user_group).await?.system == crate::access::FALLBACK {
+      return Err(anyhow!("The default group is reserved for users without explicit membership").into());
+    }
     let db = db_client();
 
     let filter = match ObjectId::from_str(&self.user_group) {

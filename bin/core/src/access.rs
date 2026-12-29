@@ -12,8 +12,52 @@ tokio::task_local! { pub static OWNER: String; }
 pub fn active() -> bool { ACTIVE.load(Ordering::Acquire) }
 pub async fn init() -> anyhow::Result<()> {
     let active = db_client().db.collection::<Document>("AccessPolicy").find_one(doc!{"_id":"groups-v1", "active":true}).await?.is_some();
-    if active { remove_legacy_groups().await?; initialize_page_access().await?; }
+    if active { remove_legacy_groups().await?; initialize_page_access().await?; initialize_member_features().await?; }
     ACTIVE.store(active, Ordering::Release); Ok(())
+}
+
+pub const FALLBACK: &str = "unassigned-v1";
+
+pub fn enable_member_features(group: &mut UserGroup) {
+    use ResourceTargetVariant::{Server, Stack, Procedure};
+    if group.platform_admin || group.system == "admins" { return; }
+    for kind in [Stack, Procedure, Server] {
+        if !group.create.contains(&kind) { group.create.push(kind); }
+    }
+    group.pages.extend(admin_pages());
+    group.owned.elevate(&PermissionLevel::Write.all());
+    // Target selection alone gives no host shell, host monitoring or server management.
+    group.all.entry(Server).or_default().elevate(&PermissionLevel::None.attach());
+}
+
+// Run once per installation. Later admin edits must survive restarts.
+async fn initialize_member_features() -> anyhow::Result<()> {
+    let db = db_client();
+    let policy = db.db.collection::<Document>("AccessPolicy");
+    let marker = doc!{"_id":"member-features-v1"};
+    if policy.find_one(marker.clone()).await?.is_some() { return Ok(()); }
+    if db.user_groups.find_one(doc!{"system":FALLBACK}).await?.is_none() {
+        let mut name = String::from("Default");
+        while db.user_groups.find_one(doc!{"name":&name}).await?.is_some() {
+            name.push_str("-Users");
+        }
+        ensure_group(&name, FALLBACK, vec![], false, Default::default(), owner_permissions(), vec![], false).await?;
+    }
+    for mut g in find_collect(&db.user_groups, None, None).await? {
+        if g.platform_admin || g.system == "admins" { continue; }
+        enable_member_features(&mut g);
+        update_one_by_id(&db.user_groups,&g.id,doc!{"$set":{
+            "pages":to_bson(&g.pages)?, "owned":to_bson(&g.owned)?,
+            "create":to_bson(&g.create)?, "all":to_bson(&g.all)?
+        }},None).await?;
+    }
+    policy.update_one(marker,doc!{"$set":{"applied_at":komodo_client::entities::komodo_timestamp()}}).upsert(true).await?;
+    Ok(())
+}
+
+pub fn needs_fallback(id: &str, groups: &[UserGroup]) -> bool {
+    !User::is_service_user(id) && ObjectId::parse_str(id).is_ok()
+        && !groups.iter().any(|g| g.users.iter().any(|member| member == id))
 }
 
 pub fn require_image_admin(user: &User) -> anyhow::Result<()> {
@@ -102,6 +146,9 @@ pub async fn creation_group<T: KomodoResource>(user: &User) -> anyhow::Result<St
     let selected = OWNER.try_with(Clone::clone).unwrap_or_default();
     if !selected.is_empty() {
         return eligible.iter().find(|g| g.id == selected).map(|g| g.id.clone()).context("Selected owner group does not permit you to create this resource");
+    }
+    if user.admin && let Some(admin) = eligible.iter().find(|g| g.system == "admins") {
+        return Ok(admin.id.clone());
     }
     if eligible.len() == 1 { return Ok(eligible[0].id.clone()); }
     Err(anyhow!("Select an owner group with permission to create this resource"))
@@ -213,7 +260,7 @@ pub async fn migrate(snapshot: &str, actor: &User) -> anyhow::Result<()> {
             if resource.get_str("owner_group_id").unwrap_or_default().is_empty() { set_owner(&target,&admin.id).await?; }
         }
     }
-    initialize_page_access().await?;
+    initialize_page_access().await?; initialize_member_features().await?;
     // Publish only after every conversion succeeds. Re-running after a failure is idempotent.
     db_client().db.collection::<Document>("AccessPolicy").update_one(doc!{"_id":"groups-v1"},doc!{"$set":{"active":true,"activated_by":&actor.id,"activated_at":komodo_client::entities::komodo_timestamp(),"reviewed_snapshot":snapshot}}).upsert(true).await?;
     ACTIVE.store(true,Ordering::Release); Ok(())
@@ -230,10 +277,30 @@ pub async fn owner_actor(owner: &str, fallback: &User) -> anyhow::Result<User> {
     Ok(actor)
 }
 
+pub fn eligible_git_group(group: &UserGroup, user_id: &str) -> bool {
+    !group.everyone && !group.platform_admin && group.system.is_empty()
+        && group.users.iter().any(|id| id == user_id)
+        && group.create.contains(&ResourceTargetVariant::Stack)
+        && group.owned.level >= PermissionLevel::Read
+}
+
+pub fn group_git(group: &UserGroup, account: &str, write: bool) -> bool {
+    group.platform_admin || group.git_write_accounts.iter().any(|a| a == account)
+        || (!write && group.git_accounts.iter().any(|a| a == account))
+}
+
+pub async fn check_owner_git(owner: &str, account: &str, write: bool) -> anyhow::Result<()> {
+    if !active() || account.is_empty() { return Ok(()); }
+    if !group_git(&group(owner).await?, account, write) {
+        anyhow::bail!("The deployment owner group does not have access to this Git account");
+    }
+    Ok(())
+}
+
 pub async fn check_git(user: &User, account: &str, write: bool) -> anyhow::Result<()> {
     if !active() || user.admin || account.is_empty() { return Ok(()); }
     let groups=get_user_user_groups(&user.id).await?;
-    if groups.iter().any(|g| if write {g.git_write_accounts.iter().any(|a|a==account)} else {g.git_accounts.iter().chain(g.git_write_accounts.iter()).any(|a|a==account)}) {return Ok(());}
+    if groups.iter().any(|g| group_git(g,account,write)) {return Ok(());}
     Err(anyhow!("Your groups do not grant use of this Git account"))
 }
 
@@ -258,6 +325,54 @@ mod tests {
  use komodo_client::entities::permission::{Permission,UserTarget};
  fn team(id:&str)->UserGroup {UserGroup{id:id.into(),name:id.into(),owned:owner_permissions(),..Default::default()}}
  fn grant(id:&str,level:PermissionLevel,specific:Vec<SpecificPermission>)->Permission { Permission{id:String::new(),user_target:UserTarget::UserGroup(id.into()),resource_target:ResourceTarget::Stack("app".into()),level,specific:specific.into_iter().collect()} }
+ #[test] fn git_selection_is_scoped_to_the_owner_not_the_union() {
+   let mut a = team("a");
+   let mut b = team("b");
+   a.git_accounts.push("demo-1111".into());
+   b.git_write_accounts.push("demo-2222".into());
+   assert!(group_git(&a, "demo-1111", false));
+   assert!(!group_git(&a, "demo-1111", true));
+   assert!(!group_git(&a, "demo-2222", false));
+   assert!(!group_git(&b, "demo-1111", false));
+   assert!(group_git(&b, "demo-2222", true));
+ }
+ #[test] fn git_setup_requires_explicit_deployment_membership() {
+   let mut g = team("ops");
+   g.users.push("member".into());
+   assert!(!eligible_git_group(&g,"member"));
+   enable_member_features(&mut g);
+   assert!(eligible_git_group(&g,"member"));
+   assert!(!eligible_git_group(&g,"outsider"));
+   g.everyone = true;
+   assert!(!eligible_git_group(&g,"member"));
+   g.everyone = false;
+   g.system = FALLBACK.into();
+   assert!(!eligible_git_group(&g,"member"));
+   g.system.clear();
+   g.platform_admin = true;
+   assert!(!eligible_git_group(&g,"member"));
+ }
+ #[test] fn defaults_preserve_group_boundaries() {
+   let id="1234567890abcdef12345678";
+   let mut g=team("a");
+   assert!(needs_fallback(id,&[]));
+   assert!(!needs_fallback("000000000000000000000001",&[]));
+   g.users.push(id.into());
+   enable_member_features(&mut g);
+   enable_member_features(&mut g);
+   let groups=std::slice::from_ref(&g);
+   assert!(!needs_fallback(id,groups));
+   assert!(!g.platform_admin && !g.everyone);
+   assert!(g.create.contains(&ResourceTargetVariant::Stack));
+   assert!(!g.create.contains(&ResourceTargetVariant::Action));
+   assert_eq!(g.pages["Volumes"],PermissionLevel::Write);
+   assert_eq!(resolve_grants(groups,"a",ResourceTargetVariant::Stack,"s",&[]).level,PermissionLevel::Write);
+   assert_eq!(resolve_grants(groups,"b",ResourceTargetVariant::Stack,"s",&[]).level,PermissionLevel::None);
+   let server=resolve_grants(groups,"b",ResourceTargetVariant::Server,"local",&[]);
+   assert_eq!(server.level,PermissionLevel::None);
+   assert!(server.specific.contains(&SpecificPermission::Attach));
+   assert!(!server.specific.contains(&SpecificPermission::Terminal));
+ }
  #[test] fn group_union_is_order_independent_and_lower_role_does_not_deny() {
    let groups=vec![team("a"),team("b")]; let a=grant("a",PermissionLevel::Write,vec![SpecificPermission::Logs]);let b=grant("b",PermissionLevel::Read,vec![SpecificPermission::Terminal]);
    let first=resolve_grants(&groups,"other",ResourceTargetVariant::Stack,"app",&[a.clone(),b.clone()]);

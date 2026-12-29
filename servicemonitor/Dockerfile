@@ -19,6 +19,7 @@ RUN --mount=type=cache,id=deploy-monitor-cargo-registry,target=/usr/local/cargo/
     cargo test --locked --release -p komodo_core access::tests && \
     cargo test --locked --release -p komodo_core auth::registration::tests && \
     cargo test --locked --release -p komodo_core api::openapi::tests && \
+    cargo test --locked --release -p komodo_core api::guide::tests && \
     cargo test --locked --release -p komodo_core api::deployment_links::tests && \
     cargo test --locked --release -p komodo_core portal::tests && \
     cargo build --locked --release -p komodo_core -p komodo_cli -p komodo_periphery && \
@@ -50,6 +51,8 @@ FROM ghcr.io/moghtech/komodo-core:2.3.4 AS core
 COPY --from=core-builder /out/core /usr/local/bin/core
 COPY --from=core-builder /out/km /usr/local/bin/km
 COPY --from=ui-builder /builder/ui/dist /app/ui
+ENV KOMODO_GUIDE_DIR=/app/docs
+COPY docs/deploy-*-zh-TW.html /app/docs/
 LABEL org.opencontainers.image.title="Deploy Monitor (fork source build)"
 
 ARG SOURCE_REVISION=unknown

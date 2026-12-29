@@ -443,6 +443,7 @@ impl Resolve<crate::api::Args> for ComposeUp {
     args: &crate::api::Args,
   ) -> anyhow::Result<DeployStackResponse> {
     let ComposeUp {
+      storage_admin,
       release_version,
       build_version,
       mut stack,
@@ -457,7 +458,7 @@ impl Resolve<crate::api::Args> for ComposeUp {
     let _storage = crate::stack::storage::prepare(&mut stack).await?;
     if let Some(version) = release_version {
       if !services.is_empty() { anyhow::bail!("History deploy requires the complete deployment"); }
-      let (release, history, restored_services, deployed) = crate::stack::releases::restore(&stack, &version).await?;
+      let (release, history, restored_services, deployed) = crate::stack::releases::restore(&stack, &version, storage_admin).await?;
       res.release_history = Some(history);
       res.services = restored_services;
       res.deployed = deployed;
@@ -626,7 +627,7 @@ impl Resolve<crate::api::Args> for ComposeUp {
       }
 
       { // Always enforce platform network policy, including legacy records.
-        match crate::stack::ports::apply(&stack, &config_log.stdout) {
+        match crate::stack::ports::apply(&stack, &config_log.stdout, storage_admin) {
           Ok((config, path)) => {
             if let Err(error) = crate::stack::network::prepare(&stack, &config).await {
               res.logs.push(Log::error("Gateway network checks", error.to_string()));
@@ -914,6 +915,7 @@ impl Resolve<crate::api::Args> for ComposeRun {
     args: &crate::api::Args,
   ) -> anyhow::Result<Log> {
     let ComposeRun {
+      storage_admin,
       mut stack,
       repo,
       git_token,
@@ -986,7 +988,7 @@ impl Resolve<crate::api::Args> for ComposeRun {
     let config = run_komodo_standard_command("Resolve network policy", config_command,
         CommandOptions::default().path(run_directory.as_path())).await;
     if !config.success { return Ok(Log::error("Network policy", "Could not resolve Compose; check the source before running services".into())); }
-    let (resolved, path) = crate::stack::ports::apply(&stack, &config.stdout)?;
+    let (resolved, path) = crate::stack::ports::apply(&stack, &config.stdout, storage_admin)?;
     crate::stack::network::prepare(&stack, &resolved).await?;
     file_args = escape(path.to_string_lossy()).to_string();
 

@@ -292,7 +292,7 @@ pub async fn get_user_user_groups(
   if crate::access::active() {
     if let Some(id) = user_id.strip_prefix("group:") { return Ok(vec![crate::access::group(id).await?]); }
   }
-  find_collect(
+  let mut groups = find_collect(
     &db_client().user_groups,
     doc! {
       "$or": [
@@ -303,7 +303,13 @@ pub async fn get_user_user_groups(
     None,
   )
   .await
-  .context("failed to query db for user groups")
+  .context("failed to query db for user groups")?;
+  if crate::access::active() && crate::access::needs_fallback(user_id, &groups) {
+    if let Some(group) = db_client().user_groups.find_one(doc!{"system":crate::access::FALLBACK}).await? {
+      if !groups.iter().any(|g| g.id == group.id) { groups.push(group); }
+    }
+  }
+  Ok(groups)
 }
 
 pub async fn get_user_user_group_ids(

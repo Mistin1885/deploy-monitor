@@ -23,7 +23,7 @@ export default function UserAddUserGroup({
   const groups = useRead("ListUserGroups", {}).data?.filter(
     (group) =>
       // Only show groups which user is already a part of
-      !group?.users?.includes(userId),
+      group.system !== "unassigned-v1" && !group?.users?.includes(userId),
   );
 
   const inv = useInvalidate();

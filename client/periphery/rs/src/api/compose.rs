@@ -167,6 +167,9 @@ pub struct ComposePullResponse {
 #[response(DeployStackResponse)]
 #[error(anyhow::Error)]
 pub struct ComposeUp {
+  /// Set only by Core from the authenticated actor. Older callers fail closed.
+  #[serde(default)]
+  pub storage_admin: bool,
   #[serde(default)]
   pub release_version: Option<String>,
   #[serde(default)]
@@ -217,6 +220,9 @@ pub struct ComposeExecution {
 #[response(Log)]
 #[error(anyhow::Error)]
 pub struct ComposeRun {
+  /// Set only by Core from the authenticated actor. Older callers fail closed.
+  #[serde(default)]
+  pub storage_admin: bool,
   /// The stack to run a service for
   pub stack: Stack,
   /// The linked repo, if it exists.

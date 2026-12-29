@@ -129,6 +129,69 @@
       }
     },
     "/access/git-accounts": {
+      "post": {
+        "tags": [
+          "Accounts & groups"
+        ],
+        "summary": "Add a read-only GitHub account to an explicit deployment group",
+        "description": "Returns a unique account alias. The group can use this account for reads. Use a fine-grained token limited to selected repositories.",
+        "security": [
+          {
+            "SessionToken": []
+          },
+          {
+            "ApiKey": [],
+            "ApiSecret": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Operation result. Fields depend on the selected resource and current state."
+          },
+          "400": {
+            "description": "Invalid input or stale review. Read the returned error before retrying."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "User, group or resource permission is insufficient."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "group_id": "0123456789abcdef01234567",
+                "label": "demo",
+                "token": "<fine-grained GitHub token>"
+              },
+              "schema": {
+                "type": "object",
+                "required": [
+                  "group_id",
+                  "label",
+                  "token"
+                ],
+                "properties": {
+                  "group_id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "token": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "format": "password"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
       "get": {
         "tags": [
           "Accounts & groups"

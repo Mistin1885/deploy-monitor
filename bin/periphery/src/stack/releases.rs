@@ -171,7 +171,7 @@ pub async fn capture(stack: &Stack, config: &str, custom: Option<&str>, commit_h
     }
     Ok((release, history.entries.into_iter().rev().map(|e| e.release).collect(), file))
 }
-pub async fn restore(stack: &Stack, version: &str) -> anyhow::Result<(StackRelease, Vec<StackRelease>, Vec<StackServiceNames>, bool)> {
+pub async fn restore(stack: &Stack, version: &str, storage_admin: bool) -> anyhow::Result<(StackRelease, Vec<StackRelease>, Vec<StackServiceNames>, bool)> {
     version_parts(version)?;
     let root = root(stack)?;
     let history = read(&root)?;
@@ -187,7 +187,7 @@ pub async fn restore(stack: &Stack, version: &str) -> anyhow::Result<(StackRelea
     // Preserve immutable images and historical ports, but enforce current ingress policy.
     { // History cannot restore direct host-port exposure.
         let mut current = stack.clone(); current.config.port_overrides.clear();
-        let (config, path) = super::ports::apply_mode(&current, &std::fs::read_to_string(&snapshot)?, true)?;
+        let (config, path) = super::ports::apply_mode(&current, &std::fs::read_to_string(&snapshot)?, true, storage_admin)?;
         super::network::prepare(&current, &config).await?;
         snapshot = path;
     }

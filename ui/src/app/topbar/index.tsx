@@ -8,6 +8,7 @@ import {
   Group,
   SimpleGrid,
   Text,
+  Tooltip,
 } from "@mantine/core";
 import { Link } from "react-router-dom";
 import { ThemeToggle } from "mogh_ui";
@@ -16,6 +17,7 @@ import TopbarUpdates from "@/app/topbar/updates";
 import OmniSearch from "@/app/topbar/omni-search";
 import WebsocketStatus from "@/app/topbar/websocket-status";
 import { useRead } from "@/lib/hooks";
+import { ICONS } from "@/lib/icons";
 import TopbarLink from "./link";
 import TopbarAlerts from "./alerts";
 import KeyboardShortcuts from "./keyboard-shortcuts";
@@ -89,6 +91,20 @@ const Topbar = ({
         )}
         <KeyboardShortcuts />
         <WebsocketStatus />
+        <Tooltip label="Help (opens in a new tab)">
+          <ActionIcon
+            component="a"
+            href="/help"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Help (opens in a new tab)"
+            size="xl"
+            variant="subtle"
+            c="inherit"
+          >
+            <Center><ICONS.Unknown size="1.3rem" /></Center>
+          </ActionIcon>
+        </Tooltip>
         <TopbarAlerts />
         <TopbarUpdates />
         <ThemeToggle />

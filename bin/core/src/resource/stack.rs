@@ -282,6 +282,10 @@ impl super::KomodoResource for Stack {
     config.gateway_only.get_or_insert(true);
     config.portal_max_body_size
       .get_or_insert_with(|| DEFAULT_PORTAL_MAX_BODY_SIZE.to_owned());
+    if let Some(account) = config.git_account.as_deref().filter(|a| !a.is_empty()) {
+      let owner = crate::access::creation_group::<Stack>(user).await?;
+      crate::access::check_owner_git(&owner, account, false).await?;
+    }
     crate::portal::validate_config(None, config, user).await?;
     validate_config(config, user).await
   }
@@ -344,6 +348,10 @@ impl super::KomodoResource for Stack {
     config: &mut Self::PartialConfig,
     user: &User,
   ) -> anyhow::Result<()> {
+    if let Some(account) = config.git_account.as_deref().filter(|a| !a.is_empty()) {
+      let stack = crate::permission::get_check_permissions::<Stack>(id, user, PermissionLevel::Write.into()).await?;
+      crate::access::check_owner_git(&stack.owner_group_id, account, false).await?;
+    }
     crate::portal::validate_config(Some(id), config, user).await?;
     validate_config(config, user).await
   }

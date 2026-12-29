@@ -1,3 +1,6 @@
+import { useQuery } from "@tanstack/react-query";
+import { access } from "@/components/permissions/access-api";
+import { gitOptions, type ScopedAccount } from "@/components/config/git-accounts";
 import {
   useInvalidate,
   useRead,
@@ -38,6 +41,13 @@ function Providers({ type }: { type: "GitProvider" | "ImageRegistry" }) {
   const [search, setSearch] = useState("");
 
   const accounts = useRead(`List${type}Accounts`, {}).data ?? [];
+  const scoped = useQuery({
+    queryKey: ["group-git-accounts", user?._id?.$oid],
+    queryFn: () => access<ScopedAccount[]>("git-accounts"),
+    enabled: !!user?.admin && type === "GitProvider",
+    refetchInterval: 15000,
+  });
+  const labels = new Map(gitOptions(scoped.data ?? [], "github.com").map(o => [o.value, o.label]));
   const searchSplit = search?.toLowerCase().split(" ") || [];
   const filtered =
     accounts?.filter((account) => {
@@ -46,7 +56,8 @@ function Providers({ type }: { type: "GitProvider" | "ImageRegistry" }) {
         const username = account.username?.toLowerCase();
         return searchSplit.every(
           (search) =>
-            domain.includes(search) || (username && username.includes(search)),
+            domain.includes(search) || (username && username.includes(search)) ||
+            (type === "GitProvider" && account.domain === "github.com" && labels.get(account.username ?? "")?.toLowerCase().includes(search)),
         );
       } else return true;
     }) ?? [];
@@ -145,6 +156,7 @@ function Providers({ type }: { type: "GitProvider" | "ImageRegistry" }) {
               ),
               cell: ({ row }) => {
                 return (
+                  <Stack gap={4}>
                   <Group gap="sm" wrap="nowrap">
                     <Button
                       className="overflow-ellipsis"
@@ -173,6 +185,9 @@ function Providers({ type }: { type: "GitProvider" | "ImageRegistry" }) {
                     </Button>
                     <CopyButton content={row.original.username ?? ""} />
                   </Group>
+                  {type === "GitProvider" && row.original.domain === "github.com" &&
+                    <Text size="sm">{labels.get(row.original.username ?? "")}</Text>}
+                  </Stack>
                 );
               },
             },

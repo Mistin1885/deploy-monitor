@@ -27,6 +27,9 @@ pub async fn get_repo_compose_contents(
   // Collect any files which are missing in the repo.
   mut missing_files: Option<&mut Vec<String>>,
 ) -> anyhow::Result<RemoteComposeContents> {
+  if repo.is_none() {
+    crate::access::check_owner_git(&stack.owner_group_id, &stack.config.git_account, false).await?;
+  }
   let clone_args: RepoExecutionArgs =
     repo.map(Into::into).unwrap_or(stack.into());
   let (repo_path, logs, hash, message) =

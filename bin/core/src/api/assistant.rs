@@ -54,6 +54,7 @@ async fn git_context(Extension(user): Extension<User>, headers: HeaderMap, Json(
         if stack.config.git_provider != "github.com" || !stack.config.linked_repo.is_empty() || stack.config.files_on_host || !stack.config.swarm_id.is_empty() {
             return Err(anyhow!("Assistant source preparation requires a direct GitHub deployment on a Server").into());
         }
+        crate::access::check_owner_git(&stack.owner_group_id, &stack.config.git_account, request.write).await?;
         let account = stack.config.git_account.clone(); config = Some(stack.config); account
     } else {
         if !crate::access::active() && !request.account.is_empty() && !user.admin { return Err(anyhow!("Only admins can select a Git account before a deployment exists").into()); }

@@ -815,6 +815,7 @@ export default function StackConfig({
                         id={server_id}
                         type={server_id ? "Server" : "None"}
                         accountType="git"
+                        ownerGroup={stack?.owner_group_id || null}
                         provider={update.git_provider ?? config.git_provider}
                         selected={value}
                         onSelect={(git_account) => set({ git_account })}

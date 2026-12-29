@@ -50,6 +50,7 @@ type Mapping = {
   replace: string;
 };
 type Volume = Item & {
+  attachable: boolean;
   description: string;
   source: string;
   path: string;
@@ -434,6 +435,13 @@ function Manager({
           {notice}
         </Alert>
       )}
+      {!meta.admin && (
+        <Alert title="Managed storage required">
+          Attach a directory in Volumes for every persistent Compose mount
+          before deploying. Use the same service and container path. Existing
+          data is not moved automatically.
+        </Alert>
+      )}
       {previous.length > 0 && (
         <Alert title="Previous volumes found">
           Review before reattaching: {previous.map((v) => v.name).join(", ")}
@@ -625,7 +633,9 @@ function Manager({
                         (v.referenced ? "External / restricted" : "—")}
                     </Table.Td>
                     <Table.Td>
-                      <ResourceStatus status={list.isError ? "Unknown" : v.status} />
+                      <ResourceStatus
+                        status={list.isError ? "Unknown" : v.status}
+                      />
                     </Table.Td>
                     <Table.Td>
                       <Menu position="bottom-end">
@@ -653,7 +663,10 @@ function Manager({
                               <Menu.Item onClick={() => open("edit", v)}>
                                 Edit
                               </Menu.Item>
-                              <Menu.Item onClick={() => open("attach", v)}>
+                              <Menu.Item
+                                disabled={!v.attachable}
+                                onClick={() => open("attach", v)}
+                              >
                                 Attach
                               </Menu.Item>
                               {meta.admin && (
@@ -818,7 +831,7 @@ function Manager({
               onChange={(e) => set({ ...form, name: e.currentTarget.value })}
             />
           )}
-          {["create", "import"].includes(op) && (
+          {meta.admin && ["create", "import"].includes(op) && (
             <Select
               label="Storage type"
               allowDeselect={false}
@@ -849,6 +862,7 @@ function Manager({
             <>
               <Select
                 label="Storage location"
+                disabled={!meta.admin}
                 data={Object.keys(data?.locations ?? {})}
                 allowDeselect={false}
                 value={form.location}
@@ -944,7 +958,9 @@ function Manager({
                 label="Volume"
                 searchable
                 data={options(
-                  rows.filter((v) => v.write && v.status !== "Missing"),
+                  rows.filter(
+                    (v) => v.write && v.attachable && v.status !== "Missing",
+                  ),
                 )}
                 value={form.id}
                 onChange={(id) =>
@@ -1088,7 +1104,10 @@ function Manager({
                     !owners.some((g) => g.id === form.owner_group_id)) ||
                   (needsName && form.confirmation !== selected?.name) ||
                   (op === "attach" &&
-                    (!selected || !form.stack || !m.service || !m.target))
+                    (!selected?.attachable ||
+                      !form.stack ||
+                      !m.service ||
+                      !m.target))
                 }
                 onClick={() => submit()}
               >

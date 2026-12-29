@@ -5,6 +5,7 @@ import {
   useSettingsView,
   useUser,
 } from "@/lib/hooks";
+import { useNavigationAccess } from "@/components/permissions/navigation-access";
 import { ICONS } from "@/lib/icons";
 import {
   terminalLink,
@@ -109,6 +110,7 @@ export function useOmniSearch(opened: boolean) {
   }).data;
 
   const user = useUser().data;
+  const { alerters } = useNavigationAccess();
   const resources = useAllResources(debouncedTerms, 10, 15_000, opened);
   const [_, setSettingsView] = useSettingsView();
 
@@ -160,7 +162,12 @@ export function useOmniSearch(opened: boolean) {
             leftSection: <ICONS.Schedule size="1.3rem" />,
             onClick: () => nav("/schedules"),
           },
-          {
+          ...(["Providers", "Tags"] as const).map((label) => ({
+            id: label, label,
+            leftSection: label === "Tags" ? <ICONS.Tag size="1.3rem" /> : <ICONS.Provider size="1.3rem" />,
+            onClick: () => { setSettingsView(label); nav("/settings"); },
+          })),
+          user?.admin && {
             id: "Variables",
             label: "Variables",
             leftSection: <ICONS.Variable size="1.3rem" />,
@@ -179,7 +186,7 @@ export function useOmniSearch(opened: boolean) {
             },
           },
         ].filter((item) => {
-          if (!item) return;
+          if (!item || (item.id === "Alerters" && !user?.admin && !alerters)) return;
           const label = item.label.toLowerCase();
           return (
             searchTerms.length === 0 ||
@@ -299,6 +306,7 @@ export function useOmniSearch(opened: boolean) {
     searchTerms,
     user,
     nav,
+    alerters,
     setSettingsView,
   ]);
 

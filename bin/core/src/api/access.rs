@@ -8,10 +8,10 @@ use serde::Deserialize;
 use serde_json::{Value,json};
 use crate::{access,auth::KomodoAuthImpl,state::db_client,helpers::query::{get_user_user_groups,get_user_permission_on_target}};
 
-pub fn router()->Router { Router::new().route("/images",post(crate::images::endpoint)).route("/storage",post(crate::storage::endpoint)).route("/status",get(status)).route("/migration",get(preview).post(migrate)).route("/resource",post(resource)).route("/grant",post(grant)).route("/group",post(group)).route("/pages",post(pages)).route("/effective",post(effective)).route("/targets",get(targets)).route("/git-accounts",get(git_accounts)).route("/ports",post(ports)).layer(axum::middleware::from_fn(authenticate_request::<KomodoAuthImpl,true>)) }
+pub fn router()->Router { Router::new().route("/images",post(crate::images::endpoint)).route("/storage",post(crate::storage::endpoint)).route("/status",get(status)).route("/migration",get(preview).post(migrate)).route("/resource",post(resource)).route("/grant",post(grant)).route("/group",post(group)).route("/pages",post(pages)).route("/effective",post(effective)).route("/targets",get(targets)).route("/git-accounts",get(git_accounts).post(add_group_git)).route("/ports",post(ports)).layer(axum::middleware::from_fn(authenticate_request::<KomodoAuthImpl,true>)) }
 async fn status(Extension(user):Extension<User>)->mogh_error::Result<Json<Value>> {
  let groups=get_user_user_groups(&user.id).await?;
- Ok(Json(json!({"active":access::active(),"page_access":if user.admin {access::admin_pages()} else {access::page_access(&groups)},"groups":groups})))
+ Ok(Json(json!({"active":access::active(),"page_access":if user.admin {access::admin_pages()} else {access::page_access(&groups)},"git_setup_groups":groups.iter().filter(|g| access::active() && !user.admin && access::eligible_git_group(g,&user.id)).map(|g| &g.id).collect::<Vec<_>>(),"groups":groups})))
 }
 fn admin(user:&User)->anyhow::Result<()> {if user.admin {Ok(())} else {Err(anyhow!("Platform administration permission required"))}}
 async fn preview(Extension(user):Extension<User>)->mogh_error::Result<Json<Value>> {admin(&user)?;Ok(Json(access::migration_preview().await?))}
@@ -43,7 +43,12 @@ async fn grant(Extension(user):Extension<User>,Json(input):Json<Grant>)->mogh_er
  let item=access::collection(kind).find_one(doc!{"_id":ObjectId::parse_str(id)?}).await?.context("Resource not found")?;
  if input.confirmation!=item.get_str("name").unwrap_or_default() {return Err(anyhow!("Type the resource name to confirm access changes").into());}
  let group=access::group(&input.group_id).await?;
- if input.owner {admin(&user)?;access::set_owner(&input.target,&group.id).await?;}
+ if input.owner {admin(&user)?;
+   if kind == ResourceTargetVariant::Stack {
+     let account = item.get_document("config").ok().and_then(|c| c.get_str("git_account").ok()).unwrap_or_default();
+     access::check_owner_git(&group.id, account, false).await?;
+   }
+   access::set_owner(&input.target,&group.id).await?;}
  else {
    access::require_group_target(&komodo_client::entities::permission::UserTarget::UserGroup(group.id.clone())).await?;
    db_client().permissions.update_one(doc!{"user_target.type":"UserGroup","user_target.id":&group.id,"resource_target.type":kind.as_ref(),"resource_target.id":id},doc!{"$set":{"level":input.permission.level.as_ref(),"specific":to_bson(&input.permission.specific)?}}).upsert(true).await?;
@@ -89,11 +94,77 @@ async fn targets(Extension(user):Extension<User>)->mogh_error::Result<Json<Value
  Ok(Json(json!(servers)))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupGitInput {
+    group_id: String,
+    label: String,
+    token: String,
+}
+
+// Create a new alias, never bind a member-supplied name to an existing secret.
+async fn add_group_git(
+    Extension(user): Extension<User>,
+    Json(input): Json<GroupGitInput>,
+) -> mogh_error::Result<Json<Value>> {
+    use database::bson::Document;
+    let _guard = access::MUTATION.lock().await;
+    if !access::active() || user.admin {
+        return Err(anyhow!("Requires an active deployment group membership").into());
+    }
+    let group = access::group(&input.group_id).await?;
+    if group.id != input.group_id || !access::eligible_git_group(&group, &user.id) {
+        return Err(anyhow!("Select a deployment group you belong to").into());
+    }
+    let label = input.label.trim();
+    let token = input.token.trim();
+    if label.is_empty() || label.len() > 39
+        || !label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        || !token.starts_with("github_pat_") || !(24..=512).contains(&token.len())
+        || !token.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+        return Err(anyhow!("Enter a short account label and a fine-grained GitHub token").into());
+    }
+    let id = ObjectId::new();
+    let alias = format!("{label}-{}", &uuid::Uuid::new_v4().simple().to_string()[..16]);
+    let db = db_client();
+    db.git_accounts.clone_with_type::<Document>().insert_one(doc!{
+        "_id":id, "domain":"github.com", "https":true, "username":&alias, "token":token,
+        "member_label":label, "created_by":&user.id, "creator_name":&user.username,
+    }).await
+        .map_err(|_| anyhow!("Could not save Git account"))?;
+    let result = db.user_groups.update_one(
+        doc!{"_id":ObjectId::parse_str(&group.id).context("Invalid group")?, "users":&user.id,
+             "everyone":{"$ne":true}, "platform_admin":{"$ne":true}, "create":"Stack"},
+        doc!{"$addToSet":{"git_accounts":&alias}},
+    ).await;
+    if !matches!(result, Ok(ref update) if update.matched_count == 1) {
+        db.git_accounts.delete_one(doc!{"_id":id}).await.context("Could not remove unassigned account")?;
+        return Err(anyhow!("Group changed. Refresh and try again").into());
+    }
+    Ok(Json(json!({"username":alias})))
+}
+
 async fn git_accounts(Extension(user):Extension<User>)->mogh_error::Result<Json<Value>> {
  if !access::active() && !user.admin { return Ok(Json(json!([]))); }
- let mut accounts=Vec::new();
- for a in find_collect(&db_client().git_accounts,doc!{"domain":"github.com"},None).await? {
-  if access::check_git(&user,&a.username,false).await.is_ok() {accounts.push(json!({"username":a.username,"domain":a.domain,"can_write":access::check_git(&user,&a.username,true).await.is_ok()}));}
+ let db = db_client();
+ let groups = if user.admin {
+     find_collect(&db.user_groups, None, None).await?
+ } else { get_user_user_groups(&user.id).await? };
+ let mut accounts = Vec::new();
+ let collection = db.git_accounts.clone_with_type::<database::bson::Document>();
+ let options = database::mungos::mongodb::options::FindOptions::builder()
+    .projection(doc!{"username":1,"member_label":1,"creator_name":1}).build();
+ for a in find_collect(&collection,doc!{"domain":"github.com"},options).await? {
+    let name = a.get_str("username")?;
+    let grants: Vec<_> = groups.iter().filter(|g| access::group_git(g,name,false))
+        .map(|g| json!({"id":g.id,"name":g.name,"can_write":access::group_git(g,name,true)})).collect();
+    if !user.admin && grants.is_empty() { continue; }
+    accounts.push(json!({
+        "username":name, "domain":"github.com", "groups":grants,
+        "label":a.get_str("member_label").unwrap_or(name),
+        "creator":a.get_str("creator_name").ok(),
+        "can_write":user.admin || groups.iter().any(|g| access::group_git(g,name,true)),
+    }));
  }
  Ok(Json(json!(accounts)))
 }

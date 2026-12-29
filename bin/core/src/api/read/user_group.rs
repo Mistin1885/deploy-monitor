@@ -27,7 +27,9 @@ impl Resolve<ReadArgs> for GetUserGroup {
     // Don't allow non admin users to get UserGroups they aren't a part of.
     if !user.admin {
       // Filter for only UserGroups which contain the users id
-      filter.insert("$or", database::bson::to_bson(&vec![doc!{"users":&user.id},doc!{"everyone":true}])?);
+      let ids = crate::helpers::query::get_user_user_groups(&user.id).await?
+        .into_iter().filter_map(|g| ObjectId::parse_str(g.id).ok()).collect::<Vec<_>>();
+      filter.insert("$and", vec![doc!{"_id":{"$in":ids}}]);
     }
     let res = db_client()
       .user_groups
@@ -46,7 +48,9 @@ impl Resolve<ReadArgs> for ListUserGroups {
   ) -> mogh_error::Result<ListUserGroupsResponse> {
     let mut filter = Document::new();
     if !user.admin {
-      filter.insert("$or", database::bson::to_bson(&vec![doc!{"users":&user.id},doc!{"everyone":true}])?);
+      let ids = crate::helpers::query::get_user_user_groups(&user.id).await?
+        .into_iter().filter_map(|g| ObjectId::parse_str(g.id).ok()).collect::<Vec<_>>();
+      filter.insert("$and", vec![doc!{"_id":{"$in":ids}}]);
     }
     let res = find_collect(
       &db_client().user_groups,

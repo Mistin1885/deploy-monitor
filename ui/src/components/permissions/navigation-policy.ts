@@ -19,6 +19,6 @@ export function navigationPaths(admin: boolean, resources: NavigationResource[],
     paths.add('/alerts'); paths.add('/updates');
   }
   if (admin || readable('Procedure') || readable('Action')) paths.add('/schedules');
-  if (admin || available('Alerter')) paths.add('/settings');
+  paths.add('/settings');
   return paths;
 }

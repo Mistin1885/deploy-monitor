@@ -1,3 +1,4 @@
+import { StorageAdvice } from "./storage-advice";
 import {
   useExecute,
   useInvalidate,
@@ -109,6 +110,7 @@ export default function StackUpdateAvailable({
       {updateAvailable && (
         <Box>
           <ConfirmModalWithDisable
+      additional={<StorageAdvice />}
             title={
               <>
                 Confirm <b>Redeploy</b>

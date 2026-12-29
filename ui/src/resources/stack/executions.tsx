@@ -1,3 +1,4 @@
+import { StorageAdvice } from "./storage-advice";
 import { useExecute, useInvalidate, useRead } from "@/lib/hooks";
 import { Types } from "komodo_client";
 import { useStack } from ".";
@@ -39,6 +40,7 @@ export const DeployStack = ({
 
   return (
     <ConfirmModalWithDisable
+      additional={<StorageAdvice />}
       confirmText={`${stack.name}${service ? ` - ${service}` : ""}`}
       icon={<ICONS.Deploy size="1rem" />}
       onConfirm={() => deploy({ stack: id, services: service ? [service] : [] })}

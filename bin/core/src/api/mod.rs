@@ -14,6 +14,7 @@ pub mod read;
 pub mod write;
 
 mod listener;
+mod guide;
 mod deployment_links;
 mod portal;
 mod assistant;
@@ -59,6 +60,7 @@ pub fn app() -> Router {
 
 fn user_router() -> Router {
   Router::new()
+    .route("/guide", get(guide::get))
     .route(
       "/",
       get(|Extension(user): Extension<User>| async { Json(user) }),

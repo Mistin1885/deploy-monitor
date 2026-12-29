@@ -14,12 +14,13 @@ export default function SettingsTags() {
 
   const [search, setSearch] = useState("");
 
+  const allowCreate = useRead("GetCoreInfo", {}).data?.disable_non_admin_create === false;
   const tags = useRead("ListTags", {}).data;
 
   return (
     <Stack>
       <Group justify="space-between">
-        <NewTag />
+        {(user.admin || allowCreate) && <NewTag />}
         <SearchInput value={search} onSearch={setSearch} />
       </Group>
 
@@ -56,7 +57,7 @@ export default function SettingsTags() {
           // },
           {
             header: "Delete",
-            cell: ({ row }) => (
+            cell: ({ row }) => (user.admin || row.original.owner === user._id?.$oid) && (
               <DeleteTag
                 tagId={row.original._id!.$oid}
                 disabled={!user.admin && row.original.owner !== user._id?.$oid}

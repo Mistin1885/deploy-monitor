@@ -134,7 +134,7 @@ class DeploymentTests(unittest.TestCase):
         value=redact('password=verysecret\nhttps://user:verysecret@host\nghp_123456789012345678901', ['verysecret'])
         self.assertNotIn('verysecret',value);self.assertNotIn('ghp_',value)
     def test_default_prompt_is_available_without_ai(self):
-        for text in ['Dockerfile','compose.yaml','Supabase','production','lockfiles']:
+        for text in ['Dockerfile','Default to docker-compose.yml','Preserve any existing configured Compose path','20080','9000–9100','Supabase','production','lockfiles']:
             self.assertIn(text,FALLBACK_PROMPT)
     @patch.object(Github,'request')
     def test_concurrent_branch_update_blocks_commit(self,m):

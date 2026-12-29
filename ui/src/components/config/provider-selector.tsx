@@ -1,4 +1,4 @@
-import { useRead } from "@/lib/hooks";
+import { useRead, useUser } from "@/lib/hooks";
 import { ConfigItem } from "mogh_ui";
 import { Button, Group, Select, SelectProps, TextInput } from "@mantine/core";
 import { useState } from "react";
@@ -29,8 +29,9 @@ export default function ProviderSelector({
     accountType === "git"
       ? ["ListGitProviderAccounts", "ListGitProvidersFromConfig"]
       : ["ListImageRegistryAccounts", "ListImageRegistriesFromConfig"];
-  const dbProviders = useRead(dbRequest, {}).data;
-  const configProviders = useRead(configRequest, {}).data;
+  const admin = !!useUser().data?.admin;
+  const dbProviders = useRead(dbRequest, {}, {enabled: admin}).data;
+  const configProviders = useRead(configRequest, {}, {enabled: admin}).data;
   const [customMode, setCustomMode] = useState(false);
 
   if (customMode) {
@@ -54,10 +55,11 @@ export default function ProviderSelector({
 
   const domains = new Set<string>();
   selected && domains.add(selected);
-  for (const provider of dbProviders ?? []) {
+  if (!admin && accountType === "git") domains.add("github.com");
+  for (const provider of admin ? dbProviders ?? [] : []) {
     domains.add(provider.domain);
   }
-  for (const provider of configProviders ?? []) {
+  for (const provider of admin ? configProviders ?? [] : []) {
     domains.add(provider.domain);
   }
   const providers = ["None", ...domains];

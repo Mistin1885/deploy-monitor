@@ -27,6 +27,7 @@ export default function UserGroup() {
     (group) => group._id?.$oid === groupId,
   );
 
+  const fallback = group?.system === "unassigned-v1";
   const { data: users, isPending } = useRead("ListUsers", {});
 
   const { mutateAsync: rename, isPending: renamePending } = useWrite(
@@ -88,7 +89,7 @@ export default function UserGroup() {
             intent="Good"
             onRename={group?.system === "admins" ? undefined : (name) => rename({ id: groupId, name })}
             renamePending={renamePending}
-            action={group?.system !== "admins" && <DeleteUserGroup groupId={groupId} />}
+            action={!fallback && group?.system !== "admins" && <DeleteUserGroup groupId={groupId} />}
           />
           <DividedChildren px="md">
             <Text>User Group</Text>
@@ -100,7 +101,8 @@ export default function UserGroup() {
                   {(group?.users ?? []).length > 1 ? "s" : ""}
                 </>
               )}
-              {!group?.everyone && (group?.users?.length ?? 0) === 0 && (
+              {fallback && "Unassigned users"}
+              {!fallback && !group?.everyone && (group?.users?.length ?? 0) === 0 && (
                 <>No Users</>
               )}
             </Text>
@@ -108,7 +110,7 @@ export default function UserGroup() {
         </Stack>
 
         <Stack mt="lg" gap="xl">
-          <Section
+          {fallback ? <Text>Users without explicit group membership share this group automatically. Assigning a group removes this access.</Text> : <Section
             title="Users"
             titleFz="h3"
            
@@ -149,7 +151,7 @@ export default function UserGroup() {
                 }
               />
             )}
-          </Section>
+          </Section>}
 
           {group && <PageAccessPolicy key={`pages-${groupId}`} group={group} />}
           {group && <GroupPolicy key={groupId} group={group} />}

@@ -12,6 +12,7 @@ import { ICONS } from "@/lib/icons";
 import SettingsOnboardingKeys from "./onboarding";
 import SettingsAssistant from "./assistant";
 import { Bot } from "lucide-react";
+import GroupProviders from "./providers/group";
 import SettingsUsers from "./users";
 
 const Resources = lazy(() => import("@/pages/resources"));
@@ -22,7 +23,9 @@ export default function Settings() {
   const [view, setView] = useSettingsView();
   if (!navigation.ready) return null;
   if (!navigation.visible("/settings")) return <Text>Settings are not available for your groups.</Text>;
-  const currentView = !user?.admin ? "Alerters" : view === "Builders" ? "Variables" : view;
+  const currentView = user?.admin
+    ? view === "Builders" ? "Variables" : view
+    : view === "Tags" || (view === "Alerters" && navigation.alerters) ? view : "Providers";
   return (
     <Stack gap="xl" mb="50vh">
       {user?.admin && <SettingsCoreInfo />}
@@ -41,7 +44,6 @@ export default function Settings() {
           },
           {
             value: "Tags",
-            hidden: !user?.admin,
             content: <SettingsTags />,
             icon: ICONS.Tag,
           },
@@ -53,8 +55,7 @@ export default function Settings() {
           },
           {
             value: "Providers",
-            hidden: !user?.admin,
-            content: <SettingsProviders />,
+            content: user?.admin ? <SettingsProviders /> : <GroupProviders />,
             icon: ICONS.Provider,
           },
           {

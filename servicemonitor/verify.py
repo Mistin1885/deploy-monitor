@@ -76,6 +76,13 @@ def verify_directory_auth(config, port):
     auth={'Authorization':login['data']['jwt']}
     status,user=json_request('/user',port,headers=auth)
     expect('Verification account authenticated',status,200)
+    role = 'admin' if user.get('admin') else 'user'
+    guide = D.parent / 'docs' / f'deploy-{role}-zh-TW.html'
+    request = urllib.request.Request(f'http://127.0.0.1:{port}/user/guide', headers=auth)
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(request, timeout=15) as response:
+        expect('Guide content type', response.headers.get_content_type(), 'text/html')
+        expect('Guide is not cached', 'no-store' in response.headers.get('Cache-Control', ''), True)
+        expect(f'Correct {role} guide served', response.read() == guide.read_bytes(), True)
     if not user.get('admin'):
         expect('Non-admin directory access denied',json_request('/api/deployments/links',port,headers=auth)[0],403)
         print('SKIP: admin directory probe; bootstrap account is no longer admin')
@@ -119,6 +126,8 @@ try:
         time.sleep(2)
     expect('Local UI',http('/',port),200)
     expect('Local API reference',http('/docs',port),200)
+    expect('Guide tab entry',http('/help',port),200)
+    expect('Guide requires authentication',http('/user/guide',port) in (401,403),True)
     status,spec=json_request('/docs/openapi.json',port)
     expect('Local OpenAPI JSON',status,200)
     expect('Deployment directory documented','/api/deployments/links' in spec['paths'],True)
