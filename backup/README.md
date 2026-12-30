@@ -23,6 +23,14 @@ sudo systemctl status dm-backup-ui.service
 
 透過 HTTPS 或 localhost 輸入憑證。若只有 LAN HTTP，請從筆電執行 `ssh -N -L 127.0.0.1:19121:127.0.0.1:9120 USER@SERVER`，開啟 http://127.0.0.1:19121/backup 登入。操作前確認公司允許上傳選定資料。
 
+### 先儲存規則，稍後連線
+
+在 Backup scope 勾選來源、設定 Run every 與保留份數，再按 Review and save → Save policy。規則由這台主機的 Agent 保存，不需要 R2 帳號或金鑰。重新整理即可檢查已儲存的範圍。儲存策略不會建立本機資料快照。
+
+- 尚未連線時，Back up now、檢查、快照讀取及還原都不可用。有設定週期時會顯示 Waiting for repository，不會累積逾期工作。
+- 首次連線、初始化或切換到不同的 Account ID、bucket 或資料夾時，保留來源、週期與保留份數。有設定週期時顯示 Paused，請核對目的地並再次 Review and save → Save policy 才啟動排程。選 Manual only 時仍只會手動備份。
+- 同一位置更新金鑰並重新連線，保留原來的下次執行時間。連線失敗不會取代原本設定。請先儲存規則再進行連線，尚未儲存的勾選不會保留。
+
 ### 如何選擇 Restic 儲存庫
 
 先在 Cloudflare 建立 R2 bucket。Deploy Monitor 的初始化只會建立 Restic 儲存庫。即使在新主機上，若要還原或接續原本的備份，仍應使用既有儲存庫。
@@ -36,7 +44,7 @@ sudo systemctl status dm-backup-ui.service
 | 有其他物件或無法辨識 | 不允許初始化。請確認資料夾層級，或選擇空白的專用路徑。 |
 | 找不到 bucket、拒絕存取或逾時 | 確認 Account ID、bucket 名稱、金鑰權限、主機時間與連線。這些錯誤都不會被視為空路徑。 |
 
-變更位置或 R2 金鑰後須重新測試。初始化前 Agent 會再次檢查資料夾。正式連線或初始化成功後，現有本機備份策略會清空，排程會暫停，請重新核對並儲存範圍。
+變更位置或 R2 金鑰後須重新測試。初始化前 Agent 會再次檢查資料夾。正式連線或初始化不會清空已儲存的本機規則。
 
 ### 首次建立與排程
 
@@ -44,7 +52,7 @@ sudo systemctl status dm-backup-ui.service
 2. 在 Account Details 複製 Account ID。API Tokens → Manage → Create Account API token → Object Read & Write → 限定剛才的 bucket。保存 Access Key ID、Secret Access Key，勿填入 Cloudflare 登入密碼。[官方說明](https://developers.cloudflare.com/r2/api/tokens/)
 3. Resources → Backup → Repository → Test connection → Initialize new backup repository。指定 bucket、專用資料夾與全新 Restic 密碼（至少 16 字元）。請在受控密碼庫另存密碼及位置。主機憑證以明文保存在 root 私有的 /var/lib/dm-backup-ui/settings.json，不會由 API 回傳。需另外保護主機磁碟。復原只需要有效的 R2 憑證和原 Restic 密碼。
 4. Backup scope 預設不勾選。搜尋 project、服務和來源路徑，展開每列確認範圍。Include visible 和 Execute 只變更篩選後的列。Review and save 會列出所有勾選，包含其他篩選條件下的選擇。NO RESOURCE 表示目前沒有可選的備份來源。共用路徑衝突時不能保存。排除應用資料仍可能在平台 DB、stacks checkout 和歷史版本保留程式或設定，請按資料分類審核。
-5. 先用 Manual only，儲存後按 Back up now。Check integrity 檢查 repository 結構。Activity 顯示最近 15 筆操作。確認隔離還原後再設定週期，首次排程從儲存時間加上選定間隔開始。排程由主機代理執行，主機重啟後補一次逾期工作。執行期間拒絕重複操作。切換或重連 repository 成功後會清空本機策略並停用舊排程，需重新選取。過期清理只在成功的 scheduled 備份及檢查之後進行，作用域是同一主機名稱與策略標籤，變更範圍仍會套用到歷史快照。復原演練請使用不同主機名稱且保持手動模式。
+5. 先用 Manual only，儲存後按 Back up now。Check integrity 檢查 repository 結構。Activity 顯示最近 15 筆操作。確認隔離還原後再設定週期，首次排程從儲存時間加上選定間隔開始。排程由主機代理執行，主機重啟後補一次逾期工作。執行期間拒絕重複操作。過期清理只在成功的 scheduled 備份及檢查之後進行，作用域是同一主機名稱與策略標籤，變更範圍仍會套用到歷史快照。復原演練請使用不同主機名稱且保持手動模式。
 
 ### 選擇備份子項目
 

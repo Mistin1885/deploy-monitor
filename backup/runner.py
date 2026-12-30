@@ -231,7 +231,7 @@ def select_sources(req, cfg, rows, selected):
     cfg["excluded_paths"] = sorted(set(excluded))
 
 
-def policy(req, conn):
+def policy(req):
     items, cfg, rows = discover()
     require(fingerprint(cfg) == req.get("inventory"), "Inventory changed. Refresh and review the scope.")
     selected = req.get("projects")
@@ -243,7 +243,9 @@ def policy(req, conn):
     keep = req.get("keep", {})
     require(all(type(keep.get(k)) is int and 0 <= keep[k] <= 365 for k in ("daily","weekly","monthly")),
             "Use retention counts from 0 to 365.")
-    cfg.update(projects=sorted(set(selected)), approved=True, repository=repo(conn), work=str(STATE/"work"))
+    # CLI defaults include a local repository. UI policies never own a destination.
+    cfg.pop("repository", None)
+    cfg.update(projects=sorted(set(selected)), approved=True, work=str(STATE/"work"))
     for k in ("daily","weekly","monthly"):
         cfg["retention"][k] = keep[k]
     try:
@@ -284,7 +286,7 @@ class Runner:
     def status(self):
         conn = self.data.get("connection", {})
         cfg = self.data.get("policy", {})
-        return dict(connection_test=True, source_ids=cfg.get("source_ids"), target={k:conn[k] for k in ("account","bucket","prefix") if k in conn},
+        return dict(local_policy=True, connection_test=True, source_ids=cfg.get("source_ids"), target={k:conn[k] for k in ("account","bucket","prefix") if k in conn},
                     hours=self.data.get("hours",0), due=self.data.get("due",0),
                     keep=cfg.get("retention",{}), projects=cfg.get("projects",[]), busy=self.busy,
                     job=self.data.get("job"), history=self.data.get("history",[]),
@@ -306,15 +308,15 @@ class Runner:
             require(req.get("revision") == self.data.get("revision",""), "Settings changed. Refresh first.")
             require(op in ("init","connect","scope","run","check","list","restore","scheduled"), "Invalid operation.")
             conn = self.data.get("connection")
+            if op == "scope":
+                cfg, hours = policy(req)
+                self.data.update(policy=cfg, hours=hours, revision=uuid.uuid4().hex,
+                                 due=int(time.time())+hours*3600 if conn and hours else 0)
+                self.save()
+                return self.status()
             if op in ("connect","init"):
                 conn = connection(req)
             require(conn, "Connect a repository first.")
-            if op == "scope":
-                cfg, hours = policy(req, conn)
-                self.data.update(policy=cfg, hours=hours, revision=uuid.uuid4().hex,
-                                 due=int(time.time())+hours*3600 if hours else 0)
-                self.save()
-                return self.status()
             if op in ("run","scheduled"):
                 require(self.data.get("policy"), "Save the scope first.")
             if op == "scheduled":
@@ -339,8 +341,13 @@ class Runner:
                 rows = snapshots(conn)
                 with LOCK:
                     if op != "list":
-                        self.data.update(connection=conn, revision=uuid.uuid4().hex, hours=0, due=0)
-                        self.data.pop("policy", None)
+                        previous = self.data.get("connection")
+                        # Changing credentials for the same location keeps the next run.
+                        # Never start uploads or prune on a newly connected target.
+                        if op == "init" or not previous or repo(previous) != repo(conn):
+                            self.data["due"] = 0
+                        self.data.get("policy", {}).pop("repository", None)
+                        self.data.update(connection=conn, revision=uuid.uuid4().hex)
                     self.rows = rows
                 message = f"Connected · {len(rows)} snapshots"
             elif op == "check":
@@ -352,7 +359,9 @@ class Runner:
                 command(conn, ["restore",sid,"--target",str(target),"--verify"])
                 message = "Verified restore · "+str(target)
             else:
-                command(conn, [op]+(["--prune"] if op == "scheduled" else []), self.data["policy"])
+                # Override any repository stored by an older agent, even before re-saving.
+                config = dict(self.data["policy"], repository=repo(conn))
+                command(conn, [op]+(["--prune"] if op == "scheduled" else []), config)
                 try:
                     self.rows = snapshots(conn)
                     message = "Snapshot saved"
@@ -366,7 +375,8 @@ class Runner:
 
     def tick(self):
         with LOCK:
-            if not self.busy and self.data.get("due") and self.data["due"] <= time.time():
+            if (not self.busy and self.data.get("connection") and self.data.get("policy")
+                    and self.data.get("hours") and self.data.get("due") and self.data["due"] <= time.time()):
                 self.dispatch(dict(op="scheduled", revision=self.data["revision"]))
 
 

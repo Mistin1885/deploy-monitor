@@ -84,7 +84,7 @@ class Agent(unittest.TestCase):
             req["accept_partial"] = True
             with self.assertRaisesRegex(r.Invalid, "Invalid source"):
                 self.agent.dispatch(dict(req, source_ids=["invented"]))
-            cfg, _ = r.policy(req, self.conn)
+            cfg, _ = r.policy(req)
             files, _, _, manifest = r.backup.plan(cfg, self.items)
             self.assertEqual(files, [extra])
             self.assertEqual(sum(m["method"]=="skip" for m in manifest), 2)
@@ -103,7 +103,7 @@ class Agent(unittest.TestCase):
             with self.assertRaisesRegex(r.Invalid, "overlaps"):
                 r.policy(dict(inventory=data["inventory"], projects=["demo"],
                               source_ids=[parent["id"]], accept_partial=True, hours=0,
-                              keep=dict(daily=1, weekly=1, monthly=1)), self.conn)
+                              keep=dict(daily=1, weekly=1, monthly=1)))
 
     def test_scope_and_schedule(self):
         with patch.object(r.backup,"containers",return_value=self.items):
@@ -129,10 +129,10 @@ class Agent(unittest.TestCase):
                      keep=dict(daily=1,weekly=1,monthly=1))
             self.items[1]["Mounts"][0]["Source"]=str(self.root/"demo")
             with self.assertRaisesRegex(r.Invalid,"changed"):
-                r.policy(req,self.conn)
+                r.policy(req)
             req["inventory"]=r.fingerprint(r.discover()[1])
             with self.assertRaisesRegex(r.Invalid,"Overlapping"):
-                r.policy(req,self.conn)
+                r.policy(req)
 
     def test_connection_failure_preserves_settings(self):
         with patch.object(r,"command",side_effect=r.Invalid("Check keys")):
@@ -192,3 +192,54 @@ class Agent(unittest.TestCase):
             self.agent.job("init", self.conn, None)
             self.assertEqual(cmd.call_args_list[0].args[1], ["init","--repository-version","2"])
             self.assertEqual(self.agent.status()["job"]["status"], "Succeeded")
+
+    def test_local_policy_survives_restart_and_first_connection(self):
+        self.agent.data.pop("connection")
+        with patch.object(r.backup, "containers", return_value=self.items), patch.object(r, "command") as cmd:
+            data = self.agent.dispatch(dict(op="discover"))
+            req = dict(op="scope", revision="rev", inventory=data["inventory"], projects=["demo"],
+                       hours=12, keep=dict(daily=14, weekly=4, monthly=3))
+            saved = self.agent.dispatch(req)
+            self.assertTrue(saved["local_policy"])
+            self.assertFalse(saved["target"])
+            self.assertEqual(saved["due"], 0)
+            agent = r.Runner()
+            self.assertEqual(agent.status(), saved)
+            self.assertNotIn("repository", agent.data["policy"])
+            for op in ("run", "scheduled", "check", "list", "restore"):
+                with self.assertRaisesRegex(r.Invalid, "Connect a repository"):
+                    agent.dispatch(dict(op=op, revision=saved["revision"]))
+            agent.tick()
+            cmd.assert_not_called()
+            cmd.return_value = b"[]"
+            agent.job("connect", self.conn, None)
+            status = r.Runner().status()
+            for key in ("projects", "source_ids", "keep", "hours", "due"):
+                self.assertEqual(status[key], saved[key])
+            self.assertEqual(status["keep"]["weekly"], 4)
+            self.assertEqual(status["hours"], 12)
+            with patch.object(r.time, "time", return_value=100):
+                active = agent.dispatch(dict(req, revision=status["revision"]))
+            self.assertEqual(active["due"], 100 + 12*3600)
+
+    def test_reconnect_and_switch_destination(self):
+        self.agent.data.update(policy={"projects":["demo"],"repository":"legacy"}, hours=4, due=12345)
+        with patch.object(r, "command", return_value=b"[]") as cmd:
+            self.agent.job("run", self.conn, None)
+            self.assertEqual(cmd.call_args_list[0].args[2]["repository"], r.repo(self.conn))
+            self.agent.job("connect", dict(self.conn, secret="rotated"), None)
+            self.assertEqual(self.agent.status()["due"], 12345)
+            new = dict(self.conn, prefix="different")
+            self.agent.job("connect", new, None)
+            restarted = r.Runner()
+            self.assertEqual(restarted.status()["due"], 0)
+            self.assertEqual(restarted.status()["hours"], 4)
+            self.assertEqual(restarted.status()["projects"], ["demo"])
+            cmd.reset_mock()
+            restarted.job("run", new, None)
+            self.assertEqual(cmd.call_args_list[0].args[2]["repository"], r.repo(new))
+            self.assertNotIn("repository", restarted.data["policy"])
+            with patch.object(r, "probe", return_value="empty"):
+                restarted.job("init", self.conn, None)
+            self.assertEqual(restarted.status()["projects"], ["demo"])
+            self.assertEqual(restarted.status()["due"], 0)

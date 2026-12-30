@@ -47,6 +47,20 @@ sudo test -S /run/dm-backup-ui/control.sock && echo 'Socket OK'
 
 已啟動的服務需明確 restart 才會載入新版。更新保留既有連線與排程，重啟後可能補跑逾期工作。重新整理 Backup scope 並核對選取範圍。若只需暫停排程，將 Run every 改為 Manual only 並儲存原範圍。
 
+### 從 5c0b93f1 更新為支援本機規則的版本
+
+若主機已安裝 5c0b93f1 版 Agent，這次只有 runner.py 需要更新。確認沒有工作執行，從最新 repo 根目錄執行下列指令可保留主機自訂規則。其他版本請先核對差異，依上一節完整更新。
+
+```bash
+sudo install -m 700 backup/runner.py /opt/dm-backup/runner.py
+sudo systemctl restart dm-backup-ui.service
+sudo systemctl is-active dm-backup-ui.service
+sudo test -S /run/dm-backup-ui/control.sock && echo 'Socket OK'
+bash servicemonitor/cicd.sh deploy
+```
+
+Core 和 Agent 都更新後重新整理 Backup，未連 R2 時可以直接儲存規則。只更新其中一個仍會受到舊版限制。
+
 ## 4. 故障排除
 
 ```bash
@@ -60,6 +74,6 @@ sudo journalctl -u dm-backup-ui.service -n 60 --no-pager
 | 要求更新 Agent 或無子項目勾選 | 確認 Core 與 Agent 來自同一版，執行第 3 節後重新整理瀏覽器。 |
 | NO RESOURCE | 檢查持久化掛載、資料庫類型以及已安裝的 rules.json。修改規則後重新整理、審核並儲存策略。 |
 | Test connection 無法點選 | 確認已更新並重啟主機 Agent，使用 localhost 或 HTTPS，填妥帳號 ID、bucket 和兩個 S3 金鑰。 |
-| 無法儲存 | 確認已連接儲存庫，選取至少一個來源並確認部分備份風險。若來源重疊或掛載有變，需重新檢查範圍。 |
+| 無法儲存 | 不需要先連接 R2。確認 Agent 已更新並重啟，選取至少一個來源並確認部分備份風險。若來源重疊或掛載有變，需重新檢查範圍。 |
 
 設定檔 /var/lib/dm-backup-ui/settings.json 含明文憑證。不要貼出內容、加入 Git 或分享給其他容器。請另外保管 Restic 密碼及儲存庫位置。預設還原至 /var/lib/dm-backup-ui/restores/，不覆寫線上資料。

@@ -43,6 +43,7 @@ type Job = { op: string; status: string; time: number; message: string };
 type State = {
   offline?: boolean;
   connection_test?: boolean;
+  local_policy?: boolean;
   target: Target;
   revision: string;
   busy: boolean;
@@ -322,8 +323,9 @@ function Connection({
       )}
       {mode === "init" && input("repeat", "Confirm password", true)}
       <Text size="sm">
-        Connecting or initializing saves credentials on this host, clears the
-        saved policy and pauses the schedule. Existing snapshots stay intact.
+        Credentials are saved on this host. Your saved policy and snapshots stay
+        intact. For a new destination, review and save the policy to start
+        scheduled backups.
       </Text>
       <Button
         disabled={
@@ -352,6 +354,7 @@ function Scope({
   busy: boolean;
 }) {
   const userId = useUser().data?._id?.$oid;
+  const needsUpdate = !state.local_policy && !state.target.bucket;
   const q = useQuery({
     queryKey: ["backup-discover", userId, state.revision],
     queryFn: () => api<Inventory>("discover"),
@@ -596,9 +599,16 @@ function Scope({
             successful scheduled backups and checks, expire older snapshots for
             this host and policy, then prune unused data.
           </Text>
+          {needsUpdate && (
+            <Alert color="orange">
+              Update and restart the host Backup Agent to save policies without
+              a repository.
+            </Alert>
+          )}
           <Group justify="end">
             <Button
               disabled={
+                needsUpdate ||
                 !projects.length ||
                 busy ||
                 !!q.error ||
@@ -625,7 +635,7 @@ function Scope({
           <Text style={wrap}>
             {state.target.bucket
               ? state.target.bucket + "/" + (state.target.prefix ?? "")
-              : "Connect a repository before saving"}{" "}
+              : "Local policy · No repository connected"}{" "}
             · {hours === "0" ? "Manual only" : "Every " + hours + " hours"}
           </Text>
           <Text style={wrap}>
@@ -666,18 +676,21 @@ function Scope({
           )}
           <Text size="sm">
             Includes selections outside the current filter. Saving replaces the
-            previous scope and resets the schedule. Scheduled cleanup uses{" "}
-            {keep.daily} daily, {keep.weekly} weekly and {keep.monthly} monthly
-            copies.
+            previous scope on this host.{" "}
+            {!state.target.bucket
+              ? "No uploads or cleanup will run. Connect a repository before running a backup."
+              : hours === "0"
+                ? "Scheduled backups will be off."
+                : "The next backup will run in " + hours + " hours."}{" "}
+            Scheduled cleanup uses {keep.daily} daily, {keep.weekly} weekly and{" "}
+            {keep.monthly} monthly copies.
           </Text>
           <Group justify="end">
             <Button variant="default" onClick={() => show(false)}>
               Cancel
             </Button>
             <Button
-              disabled={
-                busy || !state.target.bucket || (!!omitted.length && !accepted)
-              }
+              disabled={busy || needsUpdate || (!!omitted.length && !accepted)}
               onClick={() => {
                 show(false);
                 act("scope", {
@@ -856,6 +869,7 @@ export default function Backup() {
     refetchInterval: (query) => (query.state.data?.busy ? 2500 : 15000),
     retry: false,
   });
+  const [savedRevision, saved] = useState<string>();
   const [sending, send] = useState(false),
     [error, fail] = useState(""),
     [dialog, open] = useState("");
@@ -870,6 +884,7 @@ export default function Backup() {
         ...input,
       });
       if (response.offline) throw new Error("Backup agent is offline.");
+      if (op === "scope") saved(response.revision);
       open("");
       await q.refetch();
     } catch (e) {
@@ -916,7 +931,9 @@ export default function Backup() {
             </Button>
           </Group>
           <Button
-            disabled={busy || !state?.projects?.length}
+            disabled={
+              busy || !state?.target?.bucket || !state?.projects?.length
+            }
             onClick={() => open("run")}
             leftSection={<ICONS.Execution size={16} />}
           >
@@ -963,7 +980,16 @@ export default function Backup() {
                   : "Not connected",
               )}
               {card("Saved projects", state.projects.length)}
-              {card("Next backup", state.due ? date(state.due) : "Manual only")}
+              {card(
+                "Next backup",
+                state.due
+                  ? date(state.due)
+                  : !state.hours
+                    ? "Manual only"
+                    : state.target.bucket
+                      ? "Paused"
+                      : "Waiting for repository",
+              )}
               {card(
                 "Latest job",
                 state.job ? (
@@ -996,11 +1022,37 @@ export default function Backup() {
                 </Text>
               </Alert>
             )}
-            {!state.target.bucket && (
-              <Alert>
-                Open Repository to test an existing R2 bucket. Use your original
-                Restic repository for recovery or initialize an empty folder for
-                a new backup.
+            {!state.local_policy ? (
+              <Alert color="orange">
+                Update the host Backup Agent before changing repositories. Older
+                agents clear the saved policy when connecting.
+              </Alert>
+            ) : !state.target.bucket ? (
+              <Alert
+                title={
+                  state.projects.length
+                    ? "Policy saved on this host"
+                    : "Set up your backup policy first"
+                }
+              >
+                Save the scope, schedule and retention without R2. Connect a
+                repository to run backups. Scheduled backups stay paused until
+                you review and save the policy with a destination.
+              </Alert>
+            ) : (
+              !!state.hours &&
+              !state.due && (
+                <Alert color="orange" title="Schedule paused">
+                  Your saved policy is available. Confirm this destination in
+                  Backup scope → Review and save to start backups every{" "}
+                  {state.hours} hours.
+                </Alert>
+              )
+            )}
+            {savedRevision && savedRevision === state.revision && (
+              <Alert role="status" color="green">
+                Policy saved · {state.projects.length} projects ·{" "}
+                {state.source_ids?.length} sources
               </Alert>
             )}
             <Tabs defaultValue="scope" keepMounted>
@@ -1057,7 +1109,7 @@ export default function Backup() {
                 {error && <Alert color="red">{error}</Alert>}
                 {dialog === "connect" && (
                   <Connection
-                    supported={!!state.connection_test}
+                    supported={!!state.connection_test && !!state.local_policy}
                     target={state.target}
                     act={act}
                     busy={busy}
