@@ -42,6 +42,7 @@ type Target = { account?: string; bucket?: string; prefix?: string };
 type Job = { op: string; status: string; time: number; message: string };
 type State = {
   offline?: boolean;
+  connection_test?: boolean;
   target: Target;
   revision: string;
   busy: boolean;
@@ -65,8 +66,8 @@ type Action = (op: string, input?: Record<string, unknown>) => Promise<void>;
 const wrap = { overflowWrap: "anywhere", whiteSpace: "normal" } as const;
 const date = (seconds: number) => new Date(seconds * 1000).toLocaleString();
 const operations: Record<string, string> = {
-  init: "Create repository",
-  connect: "Connect existing",
+  init: "Initialize new backup repository",
+  connect: "Use existing backup repository",
   run: "Back up now",
   scheduled: "Scheduled backup",
   list: "Refresh snapshots",
@@ -134,10 +135,12 @@ function Guide() {
   );
 }
 function Connection({
+  supported,
   target,
   act,
   busy,
 }: {
+  supported: boolean;
   target: Target;
   act: Action;
   busy: boolean;
@@ -152,25 +155,73 @@ function Connection({
     password: "",
     repeat: "",
   });
+  type Folder = "existing" | "empty" | "occupied";
+  const [folder, setFolder] = useState<Folder>();
+  const [testing, setTesting] = useState(false);
+  const [testError, setTestError] = useState("");
+  const locked = busy || testing || !window.isSecureContext || !supported;
+  const { account, bucket, prefix, access, secret } = fields;
+  const ready = [account, bucket, access, secret].every((v) => v.trim());
+  const choose = (value: string) => {
+    if (value !== mode) set((old) => ({ ...old, password: "", repeat: "" }));
+    setMode(value);
+  };
+  const test = async () => {
+    setTesting(true);
+    setTestError("");
+    setFolder(undefined);
+    try {
+      const result = await api<{ folder?: Folder }>("test", {
+        account,
+        bucket,
+        prefix,
+        access,
+        secret,
+      });
+      if (!result.folder)
+        throw new Error(
+          "No response from the Backup Agent. Check the service and retry.",
+        );
+      setFolder(result.folder);
+      if (result.folder === "existing") choose("connect");
+      if (result.folder === "empty") choose("init");
+    } catch (e) {
+      setTestError((e as Error).message);
+    } finally {
+      setTesting(false);
+    }
+  };
   const input = (key: keyof typeof fields, label: string, secret = false) => {
     const props = {
       label,
       value: fields[key],
-      onChange: (e: React.ChangeEvent<HTMLInputElement>) =>
-        set({ ...fields, [key]: e.currentTarget.value }),
+      onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+        const value = e.currentTarget.value;
+        if (key !== "password" && key !== "repeat") {
+          setFolder(undefined);
+          setTestError("");
+          set({ ...fields, [key]: value, password: "", repeat: "" });
+        } else set({ ...fields, [key]: value });
+      },
       autoComplete: "off",
-      disabled: busy || !window.isSecureContext,
+      disabled: locked,
     };
     return secret ? <PasswordInput {...props} /> : <TextInput {...props} />;
   };
   return (
     <Stack>
-      <Radio.Group value={mode} onChange={setMode}>
-        <Group>
-          <Radio value="connect" label="Connect existing" />
-          <Radio value="init" label="Create new" />
-        </Group>
-      </Radio.Group>
+      <Alert title="An existing Cloudflare R2 bucket is required">
+        Create the bucket and S3 credentials in Cloudflare first. Then test the
+        folder below to open or initialize a Restic repository inside that
+        bucket.
+      </Alert>
+      <Guide />
+      {!supported && (
+        <Alert color="orange">
+          Update and restart the host Backup Agent to enable connection testing.
+          See backup/INSTALL.md.
+        </Alert>
+      )}
       {!window.isSecureContext && (
         <Alert color="orange">
           Use HTTPS or localhost before entering secrets. For a remote server
@@ -187,6 +238,81 @@ function Connection({
       </Text>
       {input("access", "Access Key ID", true)}
       {input("secret", "Secret Access Key", true)}
+      <Group gap="sm">
+        <Button
+          variant="default"
+          loading={testing}
+          disabled={locked || !ready}
+          onClick={test}
+          leftSection={<ShieldCheck size={16} />}
+        >
+          Test connection
+        </Button>
+        <Text size="xs" style={{ flex: "1 1 220px" }}>
+          Checks R2 listing access and selects the matching option. No writes,
+          password check or schedule changes.
+        </Text>
+      </Group>
+      {testError && (
+        <Alert color="red" role="alert">
+          {testError}
+        </Alert>
+      )}
+      {folder && (
+        <Alert
+          role="status"
+          color={folder === "occupied" ? "orange" : "green"}
+          title="R2 folder listing succeeded"
+        >
+          {folder === "existing"
+            ? "Restic files detected. Use the original password to open this repository."
+            : folder === "empty"
+              ? "This folder is empty. Initialize it only for a new backup. For recovery, check the bucket and folder."
+              : "This folder contains data but no recognizable Restic repository. Check the path or choose an empty folder. Initialization is blocked."}
+        </Alert>
+      )}
+      <Radio.Group
+        value={mode}
+        onChange={choose}
+        aria-label="Restic repository"
+      >
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
+          {(["connect", "init"] as const).map((value) => (
+            <Radio.Card
+              key={value}
+              value={value}
+              disabled={
+                locked ||
+                (!!folder &&
+                  folder !== (value === "connect" ? "existing" : "empty"))
+              }
+              p="sm"
+              radius="md"
+              withBorder
+              style={{
+                borderColor:
+                  mode === value
+                    ? "var(--mantine-primary-color-filled)"
+                    : undefined,
+              }}
+            >
+              <Group wrap="nowrap" align="flex-start" gap="xs">
+                <Radio.Indicator size="sm" />
+                <Stack gap={4}>
+                  <Text size="sm" fw={600}>
+                    {operations[value]}
+                  </Text>
+                  <Text size="xs">
+                    {value === "connect"
+                      ? "Restore snapshots or resume backups after migration. Use the same bucket, folder and original Restic password."
+                      : "Start a separate backup in an empty folder. Set a new Restic password and keep it outside this host."}
+                  </Text>
+                </Stack>
+              </Group>
+            </Radio.Card>
+          ))}
+        </SimpleGrid>
+      </Radio.Group>
       {input(
         "password",
         mode === "init"
@@ -196,27 +322,21 @@ function Connection({
       )}
       {mode === "init" && input("repeat", "Confirm password", true)}
       <Text size="sm">
-        Credentials are stored in a private file on this host. Connecting resets
-        the saved policy and pauses the schedule. Existing snapshots stay
-        intact.
+        Connecting or initializing saves credentials on this host, clears the
+        saved policy and pauses the schedule. Existing snapshots stay intact.
       </Text>
       <Button
         disabled={
-          busy ||
-          !window.isSecureContext ||
-          ![
-            fields.account,
-            fields.bucket,
-            fields.access,
-            fields.secret,
-            fields.password,
-          ].every((v) => v.trim()) ||
+          locked ||
+          !ready ||
+          !fields.password.trim() ||
+          folder !== (mode === "connect" ? "existing" : "empty") ||
           (mode === "init" &&
             (fields.password.length < 16 || fields.password !== fields.repeat))
         }
         onClick={() => act(mode, { ...fields, repeat: undefined })}
       >
-        {operations[mode]}
+        {mode === "connect" ? "Connect repository" : "Initialize repository"}
       </Button>
     </Stack>
   );
@@ -820,7 +940,8 @@ export default function Backup() {
                 installation.
               </Text>
               <Code block>
-                sudo apt-get install restic{"\n"}sudo bash backup/install-ui.sh
+                sudo apt-get install restic curl{"\n"}sudo bash
+                backup/install-ui.sh
               </Code>
               <Button
                 variant="default"
@@ -877,9 +998,9 @@ export default function Backup() {
             )}
             {!state.target.bucket && (
               <Alert>
-                Start with Repository to create a backup location or connect an
-                existing one. You can restore snapshots before configuring this
-                host.
+                Open Repository to test an existing R2 bucket. Use your original
+                Restic repository for recovery or initialize an empty folder for
+                a new backup.
               </Alert>
             )}
             <Tabs defaultValue="scope" keepMounted>
@@ -930,13 +1051,17 @@ export default function Backup() {
               onClose={() => open("")}
               centered
               size="lg"
-              title="Repository · Cloudflare R2 Standard"
+              title="Restic repository · Cloudflare R2 Standard"
             >
               <Stack>
                 {error && <Alert color="red">{error}</Alert>}
-                <Guide />
                 {dialog === "connect" && (
-                  <Connection target={state.target} act={act} busy={busy} />
+                  <Connection
+                    supported={!!state.connection_test}
+                    target={state.target}
+                    act={act}
+                    busy={busy}
+                  />
                 )}
               </Stack>
             </Modal>

@@ -139,3 +139,56 @@ class Agent(unittest.TestCase):
             self.agent.job("connect",dict(self.conn,bucket="wrong"),None)
         self.assertEqual(self.agent.status()["target"]["bucket"],"demo-vault")
         self.assertEqual(self.agent.status()["job"]["status"],"Failed")
+
+    def test_probe_does_not_save_credentials_or_change_policy(self):
+        req = dict(self.conn, op="test")
+        req.pop("password")
+        self.agent.data.update(hours=4, due=100, policy={"projects":["demo"]})
+        before = json.dumps(self.agent.data)
+        self.agent.save()
+        previous = self.agent.path.read_bytes()
+        for listing, expected in [
+            ("<KeyCount>0</KeyCount><IsTruncated>false</IsTruncated>", "empty"),
+            ("<KeyCount>0</KeyCount><IsTruncated>true</IsTruncated>", "occupied"),
+            ("<Contents><Key>dept/services/config</Key></Contents>", "occupied"),
+            ("<Contents><Key>dept/services/config</Key></Contents>"
+             "<CommonPrefixes><Prefix>dept/services/keys/</Prefix></CommonPrefixes>", "existing"),
+            ("<CommonPrefixes><Prefix>dept/services/other/</Prefix></CommonPrefixes>", "occupied"),
+        ]:
+            xml = ('<ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+                   '<Name>demo-vault</Name><Prefix>dept/services/</Prefix>'
+                   + listing + '</ListBucketResult>200')
+            with patch.object(r.subprocess, "run", return_value=r.subprocess.CompletedProcess(
+                    [], 0, xml.encode())) as run:
+                self.assertEqual(self.agent.dispatch(req), {"folder":expected})
+                args = run.call_args.args[0]
+                self.assertIn("prefix=dept%2Fservices%2F", args[-1])
+                self.assertNotIn(req["secret"], str(args))
+                self.assertNotIn(req["access"], str(args))
+                self.assertNotIn("--location", args)
+                self.assertEqual(run.call_count, 1)
+        self.assertEqual(before, json.dumps(self.agent.data))
+        self.assertEqual(previous, self.agent.path.read_bytes())
+
+    def test_probe_errors_are_not_empty_folders(self):
+        for body in [b"fake-secret403", b"404", b"500", b"broken200", b"<Error/>200"]:
+            with patch.object(r.subprocess, "run", return_value=r.subprocess.CompletedProcess(
+                    [], 0, body)), self.assertRaises(r.Invalid) as error:
+                self.agent.dispatch(dict(self.conn, op="test"))
+            self.assertNotIn("fake-secret", str(error.exception))
+        with patch.object(r.subprocess, "run") as run:
+            for field, bad in [("account","untrusted.host"),("prefix","../escape"),("secret",'x"\nurl=x')]:
+                with self.assertRaises(r.Invalid):
+                    self.agent.dispatch(dict(self.conn, op="test", **{field:bad}))
+            run.assert_not_called()
+
+    def test_init_rechecks_folder_before_write(self):
+        for result in ("existing", "occupied"):
+            with patch.object(r, "probe", return_value=result), patch.object(r, "command") as cmd:
+                self.agent.job("init", self.conn, None)
+                cmd.assert_not_called()
+                self.assertEqual(self.agent.status()["job"]["status"], "Failed")
+        with patch.object(r, "probe", return_value="empty"), patch.object(r, "command", return_value=b"[]") as cmd:
+            self.agent.job("init", self.conn, None)
+            self.assertEqual(cmd.call_args_list[0].args[1], ["init","--repository-version","2"])
+            self.assertEqual(self.agent.status()["job"]["status"], "Succeeded")

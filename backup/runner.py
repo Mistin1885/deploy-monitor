@@ -12,6 +12,8 @@ import tempfile
 import threading
 import time
 import uuid
+from urllib.parse import quote
+import xml.etree.ElementTree as ET
 
 import backup
 
@@ -54,7 +56,9 @@ def connection(req):
     cfg["prefix"] = cfg["prefix"].strip("/")
     require(not cfg["prefix"] or all(re.fullmatch("[a-zA-Z0-9_.-]+", s) and s not in (".","..")
             for s in cfg["prefix"].split("/")), "Invalid repository folder.")
-    require(all(cfg[k].strip() for k in ("access", "secret", "password")), "Enter both S3 keys and the repository password.")
+    require(all(cfg[k].strip() for k in ("access", "secret")), "Enter both R2 S3 keys.")
+    if req["op"] != "test":
+        require(cfg["password"].strip(), "Enter the Restic repository password.")
     if req["op"] == "init":
         require(len(cfg["password"]) >= 16, "New repository passwords need at least 16 characters.")
     return cfg
@@ -63,6 +67,49 @@ def connection(req):
 def repo(conn):
     return ("s3:https://"+conn["account"]+".r2.cloudflarestorage.com/"+conn["bucket"]+
             ("/"+conn["prefix"] if conn["prefix"] else ""))
+
+
+def probe(conn):
+    """Read one bounded ListObjectsV2 page. Never infer emptiness from a failed request."""
+    prefix = conn["prefix"] + "/" if conn["prefix"] else ""
+    url = (f'https://{conn["account"]}.r2.cloudflarestorage.com/{conn["bucket"]}'
+           f'?delimiter=%2F&list-type=2&max-keys=100&prefix={quote(prefix, safe="")}')
+    # curl reads credentials only from stdin, never argv. Do not follow redirects.
+    require(all(re.fullmatch(r"[a-zA-Z0-9_+=./-]+", conn[k]) for k in ("access", "secret")),
+            "Check the R2 Access Key ID and Secret Access Key.")
+    credentials = f'user = "{conn["access"]}:{conn["secret"]}"\n'
+    try:
+        response = subprocess.run(
+            ["curl", "-q", "--silent", "--aws-sigv4", "aws:amz:auto:s3",
+             "--config", "-", "--connect-timeout", "5", "--max-time", "15",
+             "--max-filesize", "1048576", "--write-out", "%{http_code}", url],
+            input=credentials.encode(), capture_output=True, timeout=20)
+    except FileNotFoundError:
+        raise Invalid("Install curl with AWS SigV4 support on the agent host.") from None
+    except subprocess.TimeoutExpired:
+        raise Invalid("R2 connection timed out. Check host networking.") from None
+    require(response.returncode == 0, "Cannot reach R2. Check the account, network, TLS and host curl version.")
+    body, status = response.stdout[:-3], response.stdout[-3:]
+    if status == b"404":
+        raise Invalid("Bucket not found. Check the account ID and bucket name in Cloudflare.")
+    if status in (b"401", b"403"):
+        raise Invalid("R2 denied access. Check the account, S3 keys, bucket permissions and host clock.")
+    require(status == b"200", "R2 could not list this folder. Check the account and bucket.")
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError:
+        raise Invalid("Invalid listing from R2. Cannot verify the folder.") from None
+    require(root.tag.split("}")[-1] == "ListBucketResult"
+            and root.findtext("{*}Name") == conn["bucket"]
+            and root.findtext("{*}Prefix", "") == prefix,
+            "Unexpected R2 listing. Cannot verify the folder.")
+    keys = {item.text for item in root.findall("{*}Contents/{*}Key")}
+    folders = {item.text for item in root.findall("{*}CommonPrefixes/{*}Prefix")}
+    if prefix+"config" in keys and prefix+"keys/" in folders:
+        return "existing"
+    if not keys and not folders and root.findtext("{*}KeyCount") == "0" and root.findtext("{*}IsTruncated") == "false":
+        return "empty"
+    return "occupied"
 
 
 def command(conn, args, cfg=None):
@@ -84,7 +131,7 @@ def command(conn, args, cfg=None):
                                     (b"is there a repository", "No repository found. Check the bucket and folder."),
                                     (b"mount drift", "Mounts changed. Review and save the scope again."),
                                     (b"low free space", "Insufficient local disk space."),
-                                    (b"already initialized", "Already initialized. Use Connect existing."),
+                                    (b"already initialized", "Already initialized. Use existing backup repository."),
                                     (b"locked", "Repository locked. Wait for the other operation.")]:
                 if pattern in error:
                     raise Invalid(reason)
@@ -237,7 +284,7 @@ class Runner:
     def status(self):
         conn = self.data.get("connection", {})
         cfg = self.data.get("policy", {})
-        return dict(source_ids=cfg.get("source_ids"), target={k:conn[k] for k in ("account","bucket","prefix") if k in conn},
+        return dict(connection_test=True, source_ids=cfg.get("source_ids"), target={k:conn[k] for k in ("account","bucket","prefix") if k in conn},
                     hours=self.data.get("hours",0), due=self.data.get("due",0),
                     keep=cfg.get("retention",{}), projects=cfg.get("projects",[]), busy=self.busy,
                     job=self.data.get("job"), history=self.data.get("history",[]),
@@ -247,6 +294,8 @@ class Runner:
 
     def dispatch(self, req):
         op = req["op"]
+        if op == "test":
+            return dict(folder=probe(connection(req)))
         if op == "discover":
             _, cfg, rows = discover()
             return dict(rows=rows, inventory=fingerprint(cfg), source_selection=True)
@@ -283,6 +332,8 @@ class Runner:
         try:
             message = "Completed"
             if op == "init":
+                require(probe(conn) == "empty",
+                        "Folder is not empty. Use an existing backup repository or choose a new folder.")
                 command(conn, ["init","--repository-version","2"])
             if op in ("connect","list","init"):
                 rows = snapshots(conn)

@@ -13,7 +13,7 @@
 使用新版 Compose 部署 Core，確認其唯讀掛載 /run/dm-backup-ui。來源及復原主機各安裝一次。Ubuntu 24.04 範例，請從 repo 根目錄執行。
 
 ```bash
-sudo apt-get install restic
+sudo apt-get install restic curl
 restic version  # 使用 0.16.4 或以上
 sudo bash backup/install-ui.sh
 sudo systemctl status dm-backup-ui.service
@@ -23,11 +23,26 @@ sudo systemctl status dm-backup-ui.service
 
 透過 HTTPS 或 localhost 輸入憑證。若只有 LAN HTTP，請從筆電執行 `ssh -N -L 127.0.0.1:19121:127.0.0.1:9120 USER@SERVER`，開啟 http://127.0.0.1:19121/backup 登入。操作前確認公司允許上傳選定資料。
 
+### 如何選擇 Restic 儲存庫
+
+先在 Cloudflare 建立 R2 bucket。Deploy Monitor 的初始化只會建立 Restic 儲存庫。即使在新主機上，若要還原或接續原本的備份，仍應使用既有儲存庫。
+
+在 Repository 輸入 Account ID、Bucket name、Repository folder、Access Key ID 和 Secret Access Key，按 **Test connection**。Agent 只透過 R2 ListObjectsV2 讀取一頁清單，不上傳檔案、不儲存此次金鑰，也不會更改排程。測試不需 Restic 密碼，無法證明具有寫入或刪除權限。
+
+| 檢查結果 | 下一步 |
+| --- | --- |
+| 發現 config 與 keys/ | 自動選取 **Use existing backup repository**。輸入原 Restic 密碼後正式連線，以確認能解密並列出快照。 |
+| 路徑空白且沒有其他清單頁 | 自動選取 **Initialize new backup repository**。首次備份才設定新密碼。若要復原，請先重新核對 bucket 和資料夾，避免誤建另一個儲存庫。 |
+| 有其他物件或無法辨識 | 不允許初始化。請確認資料夾層級，或選擇空白的專用路徑。 |
+| 找不到 bucket、拒絕存取或逾時 | 確認 Account ID、bucket 名稱、金鑰權限、主機時間與連線。這些錯誤都不會被視為空路徑。 |
+
+變更位置或 R2 金鑰後須重新測試。初始化前 Agent 會再次檢查資料夾。正式連線或初始化成功後，現有本機備份策略會清空，排程會暫停，請重新核對並儲存範圍。
+
 ### 首次建立與排程
 
 1. Cloudflare Dashboard → R2 Object Storage → Overview → Create bucket，選 Standard，維持私有。使用預設全球端點。請勿使用自動物件到期政策，版本間共用資料區塊。
 2. 在 Account Details 複製 Account ID。API Tokens → Manage → Create Account API token → Object Read & Write → 限定剛才的 bucket。保存 Access Key ID、Secret Access Key，勿填入 Cloudflare 登入密碼。[官方說明](https://developers.cloudflare.com/r2/api/tokens/)
-3. Resources → Backup → Repository → Create new。指定 bucket、專用資料夾與全新 Restic 密碼（至少 16 字元）。請在受控密碼庫另存密碼及位置。主機憑證以明文保存在 root 私有的 /var/lib/dm-backup-ui/settings.json，不會由 API 回傳。需另外保護主機磁碟。復原只需要有效的 R2 憑證和原 Restic 密碼。
+3. Resources → Backup → Repository → Test connection → Initialize new backup repository。指定 bucket、專用資料夾與全新 Restic 密碼（至少 16 字元）。請在受控密碼庫另存密碼及位置。主機憑證以明文保存在 root 私有的 /var/lib/dm-backup-ui/settings.json，不會由 API 回傳。需另外保護主機磁碟。復原只需要有效的 R2 憑證和原 Restic 密碼。
 4. Backup scope 預設不勾選。搜尋 project、服務和來源路徑，展開每列確認範圍。Include visible 和 Execute 只變更篩選後的列。Review and save 會列出所有勾選，包含其他篩選條件下的選擇。NO RESOURCE 表示目前沒有可選的備份來源。共用路徑衝突時不能保存。排除應用資料仍可能在平台 DB、stacks checkout 和歷史版本保留程式或設定，請按資料分類審核。
 5. 先用 Manual only，儲存後按 Back up now。Check integrity 檢查 repository 結構。Activity 顯示最近 15 筆操作。確認隔離還原後再設定週期，首次排程從儲存時間加上選定間隔開始。排程由主機代理執行，主機重啟後補一次逾期工作。執行期間拒絕重複操作。切換或重連 repository 成功後會清空本機策略並停用舊排程，需重新選取。過期清理只在成功的 scheduled 備份及檢查之後進行，作用域是同一主機名稱與策略標籤，變更範圍仍會套用到歷史快照。復原演練請使用不同主機名稱且保持手動模式。
 
@@ -42,7 +57,7 @@ sudo systemctl status dm-backup-ui.service
 
 ### 從新主機還原
 
-1. 新主機安裝乾淨的 Deploy Monitor 及代理，使用其本機 admin 登入。Repository → Connect existing，填相同 Account ID、bucket、資料夾、原始 Restic 密碼與有效的 S3 keys。**不要按 Create new**。無須建立舊的 Deployment 或上傳任何資料。
+1. 新主機安裝乾淨的 Deploy Monitor 及代理，使用其本機 admin 登入。Repository → Test connection → Use existing backup repository，填相同 Account ID、bucket、資料夾、原始 Restic 密碼與有效的 S3 keys。**不要按 Initialize new backup repository**。無須建立舊的 Deployment 或上傳任何資料。
 2. Snapshots → Load snapshots，依來源主機與時間搜尋，再展開 Contents。僅連接受信任、由自己管理的 repository。Restore → Restore and verify 會重新確認快照存在，檢查解壓後容量加 5 GiB 預留，然後還原至新的私有目錄並驗證。未完成的 -pending 快照無法選取。
 3. Activity 查看完整路徑。預設為 /var/lib/dm-backup-ui/restores/ 下的唯一目錄。失敗可能留下部分檔案，需管理員檢查，不會自動刪除。若需第二顆硬碟，可透過 systemctl edit dm-backup-ui.service 在 [Service] 設定 Environment=DM_RESTORE_MOUNT=/mnt/recovery，重啟代理。該掛載點需由 root 持有且群組與其他人不可寫。
 4. 此操作還原並驗證檔案及 DB 匯出檔。依下方第 5 節與 manifest.json 在隔離環境匯入資料庫、確認服務版本及金鑰再切換，UI 不會直接改寫正在執行的管理平台或應用。
@@ -53,7 +68,7 @@ sudo systemctl status dm-backup-ui.service
 
 ```bash
 # 從 deploy-monitor repo 根目錄執行
-sudo apt-get install restic
+sudo apt-get install restic curl
 cd backup
 python3 -B -m unittest -v
 python3 -B smoke.py

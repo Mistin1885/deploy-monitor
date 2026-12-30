@@ -12,11 +12,12 @@ Backup Agent 是在 Docker 主機上執行的 systemd 服務。管理員透過 D
 python3 --version
 sudo docker version
 sudo apt-get update
-sudo apt-get install restic
+sudo apt-get install restic curl
 restic version
+curl --help all | grep -- --aws-sigv4
 ```
 
-確認 Python 3.12 以上、Docker 顯示 Server 資訊、Restic 至少 0.16.4。若套件版本太舊，先透過主機核准的套件來源更新。安裝程式只檢查執行檔存在。
+確認 Python 3.12 以上、Docker 顯示 Server 資訊、Restic 至少 0.16.4。若套件版本太舊，先透過主機核准的套件來源更新。Test connection 需要支援 --aws-sigv4 的 curl。安裝程式會檢查此選項及 Restic 執行檔是否存在。
 
 ```bash
 sudo bash backup/install-ui.sh
@@ -31,7 +32,7 @@ sudo test -S /run/dm-backup-ui/control.sock && echo 'Socket OK'
 
 同版 servicemonitor/compose.yaml 的 core 服務需要唯讀掛載 `/run/dm-backup-ui:/run/dm-backup-ui:ro`。已運行新版 Core 可直接開啟頁面。若仍用舊版，請按 [本機部署流程](../servicemonitor/CICD.md) 更新 Core，單獨重啟 Agent 無法新增容器掛載。
 
-以管理員開啟 Resources → Backup → Backup scope → Refresh。展開專案應能看到來源勾選框、Host 路徑與服務掛載。此檢查不需連到 R2。接著依[備份操作說明](README.md)建立或連接儲存庫。新機還原時選 Connect existing，保持 Manual only。
+以管理員開啟 Resources → Backup → Backup scope → Refresh。展開專案應能看到來源勾選框、Host 路徑與服務掛載。此檢查不需連到 R2。接著依[備份操作說明](README.md)建立或連接儲存庫。新機還原時選 Use existing backup repository，保持 Manual only。
 
 ## 3. 更新或重啟
 
@@ -58,6 +59,7 @@ sudo journalctl -u dm-backup-ui.service -n 60 --no-pager
 | Host agent required | 依序確認服務、socket、Core 目錄掛載。不要放寬 socket 權限。 |
 | 要求更新 Agent 或無子項目勾選 | 確認 Core 與 Agent 來自同一版，執行第 3 節後重新整理瀏覽器。 |
 | NO RESOURCE | 檢查持久化掛載、資料庫類型以及已安裝的 rules.json。修改規則後重新整理、審核並儲存策略。 |
+| Test connection 無法點選 | 確認已更新並重啟主機 Agent，使用 localhost 或 HTTPS，填妥帳號 ID、bucket 和兩個 S3 金鑰。 |
 | 無法儲存 | 確認已連接儲存庫，選取至少一個來源並確認部分備份風險。若來源重疊或掛載有變，需重新檢查範圍。 |
 
 設定檔 /var/lib/dm-backup-ui/settings.json 含明文憑證。不要貼出內容、加入 Git 或分享給其他容器。請另外保管 Restic 密碼及儲存庫位置。預設還原至 /var/lib/dm-backup-ui/restores/，不覆寫線上資料。
