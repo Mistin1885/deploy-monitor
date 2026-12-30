@@ -1,0 +1,55 @@
+{
+  "repository": "/backup/deploy-monitor",
+  "mount": "",
+  "uuid": "",
+  "name": "platform",
+  "work": "/var/lib/dm-backup",
+  "min_free_gib": 10,
+  "retention": {
+    "last": 3,
+    "within": "7d",
+    "daily": 14,
+    "weekly": 8,
+    "monthly": 6
+  },
+  "profiles": {
+    "deploy-monitor": {
+      "project": "servicemonitor-komodo",
+      "image": "deploy-monitor-(core|periphery|assistant|gateway)",
+      "required": {
+        "mongo": {
+          "/data/db": "mongo"
+        },
+        "core": {
+          "/config/keys": "files",
+          "/syncs": "files",
+          "/backups": "files"
+        },
+        "assistant": {
+          "/data": "files"
+        },
+        "periphery": {
+          "$PERIPHERY_ROOT_DIRECTORY": "subset"
+        }
+      },
+      "files": [
+        "Dockerfile.gateway",
+        "gateway.conf.template"
+      ]
+    },
+    "service-hub": {
+      "project": "service-hub",
+      "image": "service-hub-(app|gateway)",
+      "required": {
+        "database": {
+          "/var/lib/postgresql/data": "postgres"
+        }
+      },
+      "files": [
+        "Dockerfile",
+        "deploy/gateway.py",
+        "hub/gateway_status.py"
+      ]
+    }
+  }
+}

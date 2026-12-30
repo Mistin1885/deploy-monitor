@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily platform backup
+
+[Timer]
+OnCalendar=@WHEN@
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

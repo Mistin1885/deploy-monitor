@@ -1,0 +1,14 @@
+[
+  {"match":{"service":"core","dest":"/backups"},"method":"files"},
+  {"match":{"dest":"/var/run/postgresql|/run/postgresql|/run/service-hub-status|/var/run/docker.sock|/proc|/backups"},"method":"skip"},
+  {"match":{"image":"postgres","dest":"/var/lib/postgresql(/data)?"},"method":"postgres","os_user":"postgres","user_env":"POSTGRES_USER","default_user":"postgres","socket":"/var/run/postgresql"},
+  {"match":{"image":"mongo","dest":"/data/db"},"method":"mongo","user_env":"MONGO_INITDB_ROOT_USERNAME","password_env":"MONGO_INITDB_ROOT_PASSWORD","auth_db":"admin"},
+  {"match":{"image":"mongo","dest":"/data/configdb"},"method":"skip"},
+  {"match":{"service":"periphery","dest_env":"PERIPHERY_ROOT_DIRECTORY"},"method":"subset","optional":["managed-storage.json","release-history","port-overrides","keys","stacks"]},
+  {"match":{"service":"periphery","dest":"/data"},"method":"skip"},
+  {"match":{"service":"filebrowser","dest":"/persist"},"method":"files","sqlite_env":["FILEBROWSER_DATABASE_PATH"]},
+  {"match":{"service":"assistant","dest":"/data"},"method":"files","sqlite":["assistant.sqlite"],"optional_sqlite":["workflow.sqlite"]},
+  {"match":{"image":"postgres","dest":"/etc/flow/pg_hba.conf|/docker-entrypoint-initdb.d/.*"},"method":"files"},
+  {"match":{"image":"mysql|mariadb|redis|postgres|mongo|.*db|.*sql.*"},"method":"review"},
+  {"match":{"kind":"bind|volume"},"method":"files"}
+]
