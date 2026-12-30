@@ -52,7 +52,7 @@
   align-items: center;
   gap: 16px;
   padding: 12px;
-  grid-template-columns: minmax(160px, 25%) minmax(0, 1fr) 100px;
+  grid-template-columns: minmax(160px, 25%) minmax(0, 1fr) 110px;
   border-top: 1px solid var(--mantine-color-default-border);
 }
 .backup-paths {
@@ -60,7 +60,7 @@
 }
 @container (max-width: 800px) {
   .backup-scope tr {
-    grid-template-columns: 38px minmax(0, 1fr) 96px 118px;
+    grid-template-columns: 38px minmax(0, 1fr) 96px 130px;
   }
   .backup-scope :is(th, td):nth-child(3) {
     display: none;
@@ -69,7 +69,7 @@
     margin-inline: 2px;
   }
   .backup-source {
-    grid-template-columns: minmax(0, 1fr) 100px;
+    grid-template-columns: minmax(0, 1fr) 110px;
     gap: 10px;
   }
   .backup-paths {
@@ -83,7 +83,7 @@
 }
 @container (max-width: 540px) {
   .backup-scope tr {
-    grid-template-columns: 32px minmax(0, 1fr) 112px;
+    grid-template-columns: 32px minmax(0, 1fr) 120px;
   }
   .backup-scope :is(th, td):nth-child(4) {
     display: none;
