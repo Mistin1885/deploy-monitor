@@ -35,6 +35,7 @@ const Container = lazy(() => import("@/pages/docker/container"));
 const Image = lazy(() => import("@/pages/docker/image"));
 const Network = lazy(() => import("@/pages/docker/network"));
 const Volume = lazy(() => import("@/pages/docker/volume"));
+const Backup = lazy(() => import("@/pages/backup"));
 const Images = lazy(() => import("@/pages/images"));
 import Volumes from "@/pages/volumes";
 const StackService = lazy(() => import("@/pages/stack-service"));
@@ -45,7 +46,7 @@ const SwarmTask = lazy(() => import("@/pages/swarm/task"));
 const SwarmConfig = lazy(() => import("@/pages/swarm/config"));
 const SwarmSecret = lazy(() => import("@/pages/swarm/secret"));
 
-function AdminImageRoute({ children }: { children: React.ReactNode }) {
+function AdminResourceRoute({ children }: { children: React.ReactNode }) {
   const { data: user } = useUser();
   if (!user) return null;
   return user.admin ? children : <Navigate to="/profile" replace />;
@@ -72,7 +73,8 @@ export const Router = () => {
           <Route path="/" element={<App />}>
             <Route path="" element={<PageAccess page="Dashboard"><Dashboard /></PageAccess>} />
             <Route path="containers" element={<PageAccess page="Containers"><Containers /></PageAccess>} />
-            <Route path="images" element={<AdminImageRoute><Images /></AdminImageRoute>} />
+            <Route path="backup" element={<AdminResourceRoute><Backup /></AdminResourceRoute>} />
+            <Route path="images" element={<AdminResourceRoute><Images /></AdminResourceRoute>} />
             <Route path="volumes" element={<PageAccess page="Volumes"><Volumes /></PageAccess>} />
             <Route path="terminals" element={<PageAccess page="Terminals"><Terminals /></PageAccess>} />
             <Route path="stats" element={<Navigate to="/" replace />} />
@@ -100,7 +102,7 @@ export const Router = () => {
               {/* Docker Resource */}
               <Route path=":id/container/:container" element={<PageAccess page="Containers"><Container /></PageAccess>} />
               <Route path=":id/network/:network" element={<Network />} />
-              <Route path=":id/image/:image" element={<AdminImageRoute><Image /></AdminImageRoute>} />
+              <Route path=":id/image/:image" element={<AdminResourceRoute><Image /></AdminResourceRoute>} />
               <Route path=":id/volume/:volume" element={<Volume />} />
 
               {/* Swarm Resource */}

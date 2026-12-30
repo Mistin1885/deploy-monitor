@@ -92,6 +92,15 @@ class Platform(unittest.TestCase):
         self.assertNotIn(self.root/"socket", files)
         self.assertIn(self.root/"backups", files)
         self.assertEqual(len(b.services(items, cfg["projects"])), 7)
+        import runner
+        narrowed = json.loads(json.dumps(cfg))
+        rows = runner.source_rows(narrowed)
+        omitted = {str(self.root/"one/private.env"), str(self.root/"mg")}
+        ids = [s["id"] for row in rows for s in row["entries"] if s["path"] not in omitted]
+        runner.select_sources(dict(source_ids=ids, accept_partial=True), narrowed, rows, ["one", "two"])
+        kept, _, exports, _ = b.plan(narrowed, items)
+        self.assertNotIn(self.root/"one/private.env", kept)
+        self.assertEqual([rule["method"] for rule, _ in exports.values()], ["postgres"])
         partial = [c for c in items if c["Name"] != "/mongo"]
         with self.assertRaisesRegex(ValueError, "Missing mongo"):
             b.plan(b.template(partial, rules), partial)

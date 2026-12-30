@@ -68,6 +68,7 @@ services:
       KOMODO_MONITORING_INTERVAL: 15-sec
       KOMODO_RESOURCE_POLL_INTERVAL: 1-hr
     volumes:
+      - /run/dm-backup-ui:/run/dm-backup-ui:ro
       - keys:/config/keys
       - ${SERVICE_MONITOR_DATA_DIR:?Run prepare first}/backups:/backups
       - ${SERVICE_MONITOR_DATA_DIR}/syncs:/syncs

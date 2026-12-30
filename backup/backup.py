@@ -119,6 +119,8 @@ def platform_files(cfg, items, selected, rows, rules):
         require([list(row) for row in labels] == profile["labels"], f"Compose paths changed: {project}")
         require(profile["files"], f"Missing platform paths for {project}, review Compose labels")
         for path in profile["files"]:
+            if path in profile.get("excluded_files", []):
+                continue
             source = checked(path)
             require(source.is_file(), f"Expected platform file: {path}")
             sources.add(source)
@@ -175,7 +177,7 @@ def plan(cfg, items):
     for key, c in sorted(rows.items()):
         project, service, dest, src, kind, volume, rw = key
         rule = rules[key]
-        method = rule["method"]
+        method = "skip" if rule.get("excluded") else rule["method"]
         manifest.append(dict(mount=key, method=method, image=c["Image"], container=c["Id"]))
         if method == "skip":
             continue
@@ -214,6 +216,10 @@ def plan(cfg, items):
         else:
             raise ValueError(f"Choose explicit method for {key}")
     require(files or sqlite or dumps, "Empty backup")
+    for raw in cfg.get("excluded_paths", []):
+        path = Path(raw).resolve()
+        require(not any(overlap(source, path) for source in files | sqlite),
+                "An included path overlaps an excluded source. Review nested or shared paths.")
     require(all(not overlap(p, db) for p in files for db in protected), "Raw live DB overlap")
     require(all(p.is_file() for p in sqlite), "SQLite path must be a file")
     files = {p for p in files if not any(parent in files for parent in p.parents)}

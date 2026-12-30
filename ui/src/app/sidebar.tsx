@@ -5,11 +5,11 @@ import { Button, Divider, ScrollArea, Stack, Text } from "@mantine/core";
 import { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 
-const navigationOrder = ["Server", "Stack", "Volume", "Image", "Procedure", "Action"] as const;
+const navigationOrder = ["Server", "Stack", "Volume", "Image", "Backup", "Procedure", "Action"] as const;
 
 const Sidebar = ({ close }: { close: () => void }) => {
   const access = useNavigationAccess();
-  const visibleResources = navigationOrder.filter(type => access.visible(type === "Image" ? "/images" : type === "Volume" ? "/volumes" : `/${usableResourcePath(type)}`));
+  const visibleResources = navigationOrder.filter(type => access.visible(type === "Backup" ? "/backup" : type === "Image" ? "/images" : type === "Volume" ? "/volumes" : `/${usableResourcePath(type)}`));
   const location = useLocation().pathname;
   const linkProps = { location, close };
   return (
@@ -58,9 +58,9 @@ const Sidebar = ({ close }: { close: () => void }) => {
             return (
               <SidebarLink
                 key={type}
-                label={type === "Stack" ? "Deployments" : type + "s"}
+                label={type === "Backup" ? "Backup" : type === "Stack" ? "Deployments" : type + "s"}
                 icon={<Icon size="1rem" />}
-                to={type === "Image" ? "/images" : type === "Volume" ? "/volumes" : `/${usableResourcePath(type)}`}
+                to={type === "Backup" ? "/backup" : type === "Image" ? "/images" : type === "Volume" ? "/volumes" : `/${usableResourcePath(type)}`}
                 {...linkProps}
               />
             );

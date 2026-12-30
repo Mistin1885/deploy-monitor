@@ -18,7 +18,7 @@ test('alerter rights expose Settings without granting platform administration', 
  assert.ok(paths.has('/settings')); assert.ok(!paths.has('/actions')); assert.ok(!paths.has('/servers'));
 });
 test('admins retain all navigation and revoked grants disappear', () => {
- assert.equal(navigationPaths(true,[],[]).size,13);
+ assert.equal(navigationPaths(true,[],[]).size,14);
  assert.ok(navigationPaths(false,[resource('Procedure')],[]).has('/schedules'));
  assert.ok(!navigationPaths(false,[],[]).has('/schedules'));
 });
@@ -46,4 +46,8 @@ test('Images ignores stale page grants even with full server access', () => {
  assert.ok(!navigationPaths(false,[resource('Server','Write')],['Server'],{Images:'Write'}).has('/images'));
  assert.ok(!navigationPaths(false,host,[],{}).has('/images'));
  assert.ok(!navigationPaths(false,[resource('Server','None',['Attach'])],[],granted).has('/images'));
+});
+test('Backup stays admin only even with stale grants and server write access', () => {
+ assert.ok(navigationPaths(true,[],[]).has('/backup'));
+ assert.ok(!navigationPaths(false,[resource('Server','Write')],['Stack'],{Backup:'Write'}).has('/backup'));
 });

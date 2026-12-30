@@ -50,7 +50,7 @@
   panels should not change background on hover.
   Test changed UI in light/dark mode and at narrow widths before delivery.
 - The public navigation is Dashboard (including stats/history), Containers,
-  Terminals, Servers, Deployments (Stack-backed), Volumes, Images, Procedures, Actions, Alerts,
+  Terminals, Servers, Deployments (Stack-backed), Volumes, Images, Backup, Procedures, Actions, Alerts,
   Updates, Schedules and Settings. Do not reintroduce separate Build/Repo/Sync/Swarm
   entries through selectors, search, related resources or procedure menus.
 - New Deployments own their source/build/settings workflow. Keep legacy records
@@ -79,7 +79,7 @@
 ## Resource UI conventions
 
 - Give resource pages a one-sentence English description through the Page
-  description prop, following Procedures. Images is platform-admin only across
+  description prop, following Procedures. Backup and Images are platform-admin only across
   navigation, server tabs, direct routes and API operations. Never delegate it
   via group page grants. Keep Volumes governed by its existing access policy.
 - Before editing a resource page, compare its nearest shipped peers. Use Volumes

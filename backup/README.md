@@ -2,6 +2,51 @@
 
 在**每台資料來源主機**獨立執行，不依賴 Deploy Monitor API。可涵蓋同一 Docker Engine 上的 Deploy Monitor、Service Hub 及其他應用。Restic 第一次建立完整快照，之後以同主機、同策略上次成功快照為 parent，去重並加密。每個快照都可單獨還原。資料庫每次匯出全量邏輯備份，再由 Restic 去重，沒有 WAL/PITR 或自動切換能力。
 
+## 在 Deploy Monitor 使用 Resources → Backup
+
+只有已啟用的 platform admin 可以看見頁面及使用 /access/backup。UI 管理 Core 所在的單一 Docker 主機。既有 CLI 的目的地和設定檔仍獨立可用。切勿讓兩組排程同時管理同一 repository 和保留策略。
+
+### 主機安裝
+
+[Backup Agent 安裝、升級與故障排除](INSTALL.md)
+
+使用新版 Compose 部署 Core，確認其唯讀掛載 /run/dm-backup-ui。來源及復原主機各安裝一次。Ubuntu 24.04 範例，請從 repo 根目錄執行。
+
+```bash
+sudo apt-get install restic
+restic version  # 使用 0.16.4 或以上
+sudo bash backup/install-ui.sh
+sudo systemctl status dm-backup-ui.service
+```
+
+代理只監聽權限受限的 Unix socket，不開網路埠。Core 不掛 Docker socket。安裝不會設定 R2 或自動上傳。代理更新時，請確認沒有執行中的工作，再重跑安裝腳本及 sudo systemctl restart dm-backup-ui.service。沒有代理時，其他服務可以照常使用。代理有主機 root 權限，只安裝可信任版本。禁止讓其他容器或帳號讀取代理 socket、設定或復原目錄。
+
+透過 HTTPS 或 localhost 輸入憑證。若只有 LAN HTTP，請從筆電執行 `ssh -N -L 127.0.0.1:19121:127.0.0.1:9120 USER@SERVER`，開啟 http://127.0.0.1:19121/backup 登入。操作前確認公司允許上傳選定資料。
+
+### 首次建立與排程
+
+1. Cloudflare Dashboard → R2 Object Storage → Overview → Create bucket，選 Standard，維持私有。使用預設全球端點。請勿使用自動物件到期政策，版本間共用資料區塊。
+2. 在 Account Details 複製 Account ID。API Tokens → Manage → Create Account API token → Object Read & Write → 限定剛才的 bucket。保存 Access Key ID、Secret Access Key，勿填入 Cloudflare 登入密碼。[官方說明](https://developers.cloudflare.com/r2/api/tokens/)
+3. Resources → Backup → Repository → Create new。指定 bucket、專用資料夾與全新 Restic 密碼（至少 16 字元）。請在受控密碼庫另存密碼及位置。主機憑證以明文保存在 root 私有的 /var/lib/dm-backup-ui/settings.json，不會由 API 回傳。需另外保護主機磁碟。復原只需要有效的 R2 憑證和原 Restic 密碼。
+4. Backup scope 預設不勾選。搜尋 project、服務和來源路徑，展開每列確認範圍。Include visible 和 Execute 只變更篩選後的列。Review and save 會列出所有勾選，包含其他篩選條件下的選擇。NO RESOURCE 表示目前沒有可選的備份來源。共用路徑衝突時不能保存。排除應用資料仍可能在平台 DB、stacks checkout 和歷史版本保留程式或設定，請按資料分類審核。
+5. 先用 Manual only，儲存後按 Back up now。Check integrity 檢查 repository 結構。Activity 顯示最近 15 筆操作。確認隔離還原後再設定週期，首次排程從儲存時間加上選定間隔開始。排程由主機代理執行，主機重啟後補一次逾期工作。執行期間拒絕重複操作。切換或重連 repository 成功後會清空本機策略並停用舊排程，需重新選取。過期清理只在成功的 scheduled 備份及檢查之後進行，作用域是同一主機名稱與策略標籤，變更範圍仍會套用到歷史快照。復原演練請使用不同主機名稱且保持手動模式。
+
+### 選擇備份子項目
+
+展開 Deployment / Project 後，Host 為主機來源，下一行為服務、容器內路徑及掛載權限。藍色 RO 表示唯讀，青綠色 RW 表示可讀寫。Config 是設定檔，Files 是檔案來源，Selected folders 僅依主機規則收錄指定內容，MongoDB 與 PostgreSQL 使用邏輯匯出。Shared 代表同一專案有多個掛載共用此來源，一次勾選會一起生效。
+
+- **Included / Excluded** 表示整個項目納入或排除。展開後可逐項勾選，Include all / Exclude all 只作用於該專案。Include visible 會將篩選結果中的所有可用來源勾回，包含先前取消的子項目。
+- **Partial** 表示僅納入部分來源。Review and save 會列出排除的路徑，管理員需確認風險才能儲存。例如只備份設定檔而漏掉 MongoDB 或金鑰，可能無法還原使用者、部署設定或解密資料。
+- **NO RESOURCE** 表示沒有可用來源或個別來源需要主機規則。先確認資料是否寫入持久化掛載，再檢查 rules.json。可只選其他可用來源並確認風險。系統不會自行改用複製執行中資料庫檔案的方式。
+- 儲存前可用 Cancel 返回修改，Back up now 只用已儲存的範圍。新增或變更掛載後應重新整理並核對，再次儲存。排除不會刪除舊快照，也無法移除另一份獨立副本中的相同內容。
+
+### 從新主機還原
+
+1. 新主機安裝乾淨的 Deploy Monitor 及代理，使用其本機 admin 登入。Repository → Connect existing，填相同 Account ID、bucket、資料夾、原始 Restic 密碼與有效的 S3 keys。**不要按 Create new**。無須建立舊的 Deployment 或上傳任何資料。
+2. Snapshots → Load snapshots，依來源主機與時間搜尋，再展開 Contents。僅連接受信任、由自己管理的 repository。Restore → Restore and verify 會重新確認快照存在，檢查解壓後容量加 5 GiB 預留，然後還原至新的私有目錄並驗證。未完成的 -pending 快照無法選取。
+3. Activity 查看完整路徑。預設為 /var/lib/dm-backup-ui/restores/ 下的唯一目錄。失敗可能留下部分檔案，需管理員檢查，不會自動刪除。若需第二顆硬碟，可透過 systemctl edit dm-backup-ui.service 在 [Service] 設定 Environment=DM_RESTORE_MOUNT=/mnt/recovery，重啟代理。該掛載點需由 root 持有且群組與其他人不可寫。
+4. 此操作還原並驗證檔案及 DB 匯出檔。依下方第 5 節與 manifest.json 在隔離環境匯入資料庫、確認服務版本及金鑰再切換，UI 不會直接改寫正在執行的管理平台或應用。
+
 ## 1. 安裝與隔離測試
 
 以 Ubuntu、Python 3.10+、Docker CLI、Restic 0.16.4+、systemd 為例。以下安裝在來源主機執行，建議使用受信任且由 root 管理的腳本副本。Docker socket 權限相當於主機管理權。請勿把密碼、盤點清單或 repository 放進 Git 或 Docker build context。

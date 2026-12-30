@@ -8,6 +8,7 @@ import tempfile
 from unittest.mock import patch
 
 import backup
+import runner
 
 
 def main():
@@ -24,7 +25,14 @@ def main():
             conn.executescript("CREATE TABLE t(k); INSERT INTO t VALUES(7);")
         items = [dict(Name="/demo", Id="abc", Image="local", Config={"Image": "demo"},
                       Mounts=[dict(Type="bind", Source=str(data), Destination="/demo", RW=True)])]
+        omitted = root/"excluded"
+        omitted.mkdir()
+        (omitted/"private").write_text("must not appear")
+        items[0]["Mounts"].append(dict(Type="bind", Source=str(omitted), Destination="/other", RW=True))
         cfg = backup.template(items, [{"match": {}, "method": "files", "sqlite": [db.name]}])
+        rows = runner.source_rows(cfg)
+        ids = [s["id"] for s in rows[0]["entries"] if s["path"] == str(data)]
+        runner.select_sources(dict(source_ids=ids, accept_partial=True), cfg, rows, cfg["projects"])
         cfg.update(approved=True, repository=repo, work=str(root/"work"), min_free_gib=0)
         config = root/"test.json"
         config.write_text(json.dumps(cfg))
@@ -46,7 +54,12 @@ def main():
             versions = set()
             for snap in shots:
                 out = root/snap["id"]
-                subprocess.run(restic+["restore", snap["id"], "--target", str(out)], check=True)
+                # Restore the complete test fixture without chown of shared ancestors
+                # such as /tmp in unprivileged user namespaces.
+                target = out/root.relative_to("/")
+                subprocess.run(restic+["restore", snap["id"]+":"+str(root),
+                                       "--verify", "--target", str(target)], check=True)
+                backup.require(not (target/"excluded").exists(), "Excluded source restored")
                 restored = out/data.relative_to("/")
                 backup.require(not (restored/db.name).exists(), "Raw SQLite file included")
                 versions.add((restored/"marker").read_text())

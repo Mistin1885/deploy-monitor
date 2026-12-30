@@ -1,0 +1,98 @@
+/* Keep the shared DataTable sorting and selection. Expanded rows use a
+   second grid track spanning every column, independent of the name width. */
+.backup-scope {
+  container-type: inline-size;
+  --backup-columns: 44px minmax(0, 1fr) minmax(142px, 20%) 112px 130px;
+}
+.backup-scope table,
+.backup-scope thead,
+.backup-scope tbody {
+  display: block;
+  width: 100%;
+}
+.backup-scope tr {
+  display: grid;
+  grid-template-columns: var(--backup-columns);
+  align-items: center;
+}
+.backup-scope :is(th, td) {
+  min-width: 0;
+}
+.backup-scope td:nth-child(2) {
+  display: contents;
+}
+.backup-scope td[colspan] {
+  grid-column: 1 / -1;
+}
+.backup-scope td:nth-child(3) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.backup-project {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 8px;
+  text-align: left;
+  min-width: 0;
+}
+.backup-project svg {
+  flex-shrink: 0;
+}
+.backup-children {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  white-space: normal;
+  margin: 2px 10px 14px 44px;
+  overflow: hidden;
+}
+.backup-source {
+  display: grid;
+  align-items: center;
+  gap: 16px;
+  padding: 12px;
+  grid-template-columns: minmax(160px, 25%) minmax(0, 1fr) 100px;
+  border-top: 1px solid var(--mantine-color-default-border);
+}
+.backup-paths {
+  min-width: 0;
+}
+@container (max-width: 800px) {
+  .backup-scope tr {
+    grid-template-columns: 38px minmax(0, 1fr) 96px 118px;
+  }
+  .backup-scope :is(th, td):nth-child(3) {
+    display: none;
+  }
+  .backup-children {
+    margin-inline: 2px;
+  }
+  .backup-source {
+    grid-template-columns: minmax(0, 1fr) 100px;
+    gap: 10px;
+  }
+  .backup-paths {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  .backup-state {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
+@container (max-width: 540px) {
+  .backup-scope tr {
+    grid-template-columns: 32px minmax(0, 1fr) 112px;
+  }
+  .backup-scope :is(th, td):nth-child(4) {
+    display: none;
+  }
+  .backup-scope :is(th, td) {
+    padding-inline: 4px;
+  }
+  .backup-source {
+    padding: 10px 6px;
+    gap: 6px;
+  }
+}

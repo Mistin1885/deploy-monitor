@@ -1,6 +1,6 @@
 [
   {"match":{"service":"core","dest":"/backups"},"method":"files"},
-  {"match":{"dest":"/var/run/postgresql|/run/postgresql|/run/service-hub-status|/var/run/docker.sock|/proc|/backups"},"method":"skip"},
+  {"match":{"dest":"/var/run/postgresql|/run/postgresql|/run/service-hub-status|/var/run/docker.sock|/proc|/backups|/run/dm-backup-ui"},"method":"skip"},
   {"match":{"image":"postgres","dest":"/var/lib/postgresql(/data)?"},"method":"postgres","os_user":"postgres","user_env":"POSTGRES_USER","default_user":"postgres","socket":"/var/run/postgresql"},
   {"match":{"image":"mongo","dest":"/data/db"},"method":"mongo","user_env":"MONGO_INITDB_ROOT_USERNAME","password_env":"MONGO_INITDB_ROOT_PASSWORD","auth_db":"admin"},
   {"match":{"image":"mongo","dest":"/data/configdb"},"method":"skip"},

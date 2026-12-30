@@ -4,6 +4,8 @@ An internal service management platform built on the Komodo fork in this reposit
 The main workflow is **Deployments**: select a server, connect a Git repository or
 image, configure Compose, build, deploy and keep the latest five image versions.
 
+For **Resources → Backup**, see [host agent installation](backup/INSTALL.md) and the [backup and recovery guide](backup/README.md).
+
 ## Run
 
 From the root of this checkout on a Linux host with Git, Python 3.12 or newer,

@@ -1,0 +1,20 @@
+[Unit]
+Description=Deploy Monitor backup UI host agent
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 -B /opt/dm-backup/runner.py
+StateDirectory=dm-backup-ui
+StateDirectoryMode=0700
+RuntimeDirectory=dm-backup-ui
+RuntimeDirectoryMode=0700
+RuntimeDirectoryPreserve=yes
+UMask=0077
+Restart=on-failure
+RestartSec=5
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=multi-user.target

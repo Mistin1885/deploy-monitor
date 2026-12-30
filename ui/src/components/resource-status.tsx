@@ -13,6 +13,13 @@ export const volumeColors: Record<string, string> = {
 const colors: Record<string, string> = {
   ...volumeColors,
   History: "yellow",
+  Succeeded: "green",
+  Running: "blue",
+  Failed: "red",
+  "NO RESOURCE": "orange",
+  Included: "green",
+  Partial: "yellow",
+  Excluded: "gray",
   Dangling: "orange",
 };
 
