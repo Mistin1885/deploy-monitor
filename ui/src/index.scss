@@ -23,3 +23,21 @@ body[data-mantine-color-scheme="dark"] {
   &:hover { color: light-dark(var(--mantine-color-blue-8), var(--mantine-color-blue-4)); }
   &:focus-visible { outline: 2px solid var(--mantine-color-blue-5); outline-offset: 4px; }
 }
+
+// The shared theme's accent palette is designed for surfaces, not text.
+// Set foreground tokens on body so portalled dialogs and popovers inherit them too.
+body {
+  --mantine-color-anchor: light-dark(var(--mantine-color-blue-9), var(--mantine-color-blue-3));
+  --mantine-color-dimmed: light-dark(var(--mantine-color-gray-7), var(--mantine-color-gray-5));
+}
+
+.mantine-Alert-root {
+  // Explicit semantic alert colors use their own tokens.
+  --mantine-color-accent-light-color: var(--mantine-color-text);
+  --mantine-primary-color-light-color: var(--mantine-color-text);
+}
+
+:where(.mantine-Text-root, .mantine-Alert-message, .mantine-Accordion-content) .mantine-Anchor-root[href] {
+  text-decoration: underline;
+  text-underline-offset: 0.16em;
+}
