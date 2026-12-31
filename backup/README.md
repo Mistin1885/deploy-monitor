@@ -15,11 +15,11 @@
 ```bash
 sudo apt-get install restic curl
 restic version  # 使用 0.16.4 或以上
-sudo bash backup/install-ui.sh
+bash servicemonitor/cicd.sh deploy
 sudo systemctl status dm-backup-ui.service
 ```
 
-代理只監聽權限受限的 Unix socket，不開網路埠。Core 不掛 Docker socket。安裝不會設定 R2 或自動上傳。代理更新時，請確認沒有執行中的工作，再重跑安裝腳本及 sudo systemctl restart dm-backup-ui.service。沒有代理時，其他服務可以照常使用。代理有主機 root 權限，只安裝可信任版本。禁止讓其他容器或帳號讀取代理 socket、設定或復原目錄。
+代理只監聽權限受限的 Unix socket，不開網路埠。Core 不掛 Docker socket。安裝不會設定 R2 或自動上傳。代理更新時，請確認沒有執行中的工作，直接執行 deploy 會安裝、重啟及驗證代理。僅更新代理時執行 `sudo bash backup/install-ui.sh`。沒有代理時，其他服務可以照常使用。代理有主機 root 權限，只安裝可信任版本。禁止讓其他容器或帳號讀取代理 socket、設定或復原目錄。
 
 透過 HTTPS 或 localhost 輸入憑證。若只有 LAN HTTP，請從筆電執行 `ssh -N -L 127.0.0.1:19121:127.0.0.1:9120 USER@SERVER`，開啟 http://127.0.0.1:19121/backup 登入。操作前確認公司允許上傳選定資料。
 

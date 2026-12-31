@@ -8,25 +8,29 @@ Backup Agent 是在 Docker 主機上執行的 systemd 服務。管理員透過 D
 
 以下以 Ubuntu 24.04、systemd、一般 rootful Docker 為例。使用可信任的 Deploy Monitor checkout，在 repo 根目錄執行。Agent 以 root 運行，請先檢查安裝腳本與規則。
 
+在 repo 根目錄以可存取 Docker 的帳號直接執行部署。只在安裝 Agent 時會用 sudo，不需要用 sudo 跑整個 CI/CD。
+
 ```bash
-python3 --version
-sudo docker version
-sudo apt-get update
-sudo apt-get install restic curl
-restic version
-curl --help all | grep -- --aws-sigv4
+bash servicemonitor/cicd.sh deploy
 ```
 
-確認 Python 3.12 以上、Docker 顯示 Server 資訊、Restic 至少 0.16.4。若套件版本太舊，先透過主機核准的套件來源更新。Test connection 需要支援 --aws-sigv4 的 curl。安裝程式會檢查此選項及 Restic 執行檔是否存在。
+部署會在清理和建置前檢查主機工具。若顯示 WARNING，依畫面列出的缺件複製安裝指令，再次執行 deploy。以只缺 Restic 和 curl 為例：
 
 ```bash
-sudo bash backup/install-ui.sh
+sudo apt-get update
+sudo apt-get install -y restic curl
+bash servicemonitor/cicd.sh deploy
+```
+
+只想檢查相依套件時，執行 `bash backup/install-ui.sh --check-deploy`。需系統 Python 3.12 以上、Restic 0.16.4 以上、支援 --aws-sigv4 的 curl、systemd 和 Docker Engine。若 apt 候選版本太舊，先透過主機核准的套件來源更新。Docker CE 套件需先設定 Docker 官方 apt 來源。已使用其他發行版的 Docker 時請使用對應的套件來源。
+
+通過建置及來源核對後，部署會執行 backup/install-ui.sh，將程式和規則安裝到 /opt/dm-backup，啟用開機自動啟動並重啟 Agent。確認服務 active 且本機 socket 回應正常才會更新容器。全新安裝無須 R2 金鑰，也不會自行建立排程。
+
+```bash
 sudo systemctl is-enabled dm-backup-ui.service
 sudo systemctl is-active dm-backup-ui.service
 sudo test -S /run/dm-backup-ui/control.sock && echo 'Socket OK'
 ```
-
-應看到 enabled、active 與 Socket OK。安裝程式將程式和規則複製到 /opt/dm-backup，註冊服務並開機自動啟動。全新安裝不需 R2 金鑰，也不會開啟備份排程。
 
 ## 2. 驗證 Core 連線
 
@@ -36,30 +40,17 @@ sudo test -S /run/dm-backup-ui/control.sock && echo 'Socket OK'
 
 ## 3. 更新或重啟
 
-先查看 Activity，避開執行中的工作及下一次排程。安裝會覆寫 /opt/dm-backup 下的 rules.json 和 defaults.json。若有自訂，先在 root 私有目錄保留副本，將差異合併至新版規則後再安裝。
+日常更新使用 `bash servicemonitor/cicd.sh deploy` 即可。先查看 Activity，避開正在執行的工作和下一次排程。若 Agent 正在執行工作，安裝會中止，待完成後重新執行。首次從沒有更新鎖的舊版升級時，請避免同時手動啟動工作。
+
+更新會保留連線、已儲存的策略與排程。重啟後可能補跑逾期工作。若要暫停排程，先將 Run every 改為 Manual only 並儲存。安裝會保留已自訂的 rules.json 和 defaults.json，並在 /opt/dm-backup 下提供新版 .dist 檔供比對。舊版沒有 .dist 時，若主機檔案與新版不同，也會先保留。自行合併規則後請重新整理來源、核對並儲存策略。
+
+如只需更新 Agent，或使用不會要求 sudo 的背景 request 模式，請在主機另外執行：
 
 ```bash
 sudo bash backup/install-ui.sh
-sudo systemctl restart dm-backup-ui.service
-sudo systemctl is-active dm-backup-ui.service
-sudo test -S /run/dm-backup-ui/control.sock && echo 'Socket OK'
 ```
 
-已啟動的服務需明確 restart 才會載入新版。更新保留既有連線與排程，重啟後可能補跑逾期工作。重新整理 Backup scope 並核對選取範圍。若只需暫停排程，將 Run every 改為 Manual only 並儲存原範圍。
-
-### 從 5c0b93f1 更新為支援本機規則的版本
-
-若主機已安裝 5c0b93f1 版 Agent，這次只有 runner.py 需要更新。確認沒有工作執行，從最新 repo 根目錄執行下列指令可保留主機自訂規則。其他版本請先核對差異，依上一節完整更新。
-
-```bash
-sudo install -m 700 backup/runner.py /opt/dm-backup/runner.py
-sudo systemctl restart dm-backup-ui.service
-sudo systemctl is-active dm-backup-ui.service
-sudo test -S /run/dm-backup-ui/control.sock && echo 'Socket OK'
-bash servicemonitor/cicd.sh deploy
-```
-
-Core 和 Agent 都更新後重新整理 Backup，未連 R2 時可以直接儲存規則。只更新其中一個仍會受到舊版限制。
+此腳本已包含 restart 與連線檢查。若此主機刻意不管理 Agent，直接部署可用 `bash servicemonitor/cicd.sh deploy --skip-backup-agent`。
 
 ## 4. 故障排除
 

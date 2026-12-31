@@ -1,4 +1,6 @@
 import json
+import fcntl
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -243,3 +245,20 @@ class Agent(unittest.TestCase):
                 restarted.job("init", self.conn, None)
             self.assertEqual(restarted.status()["projects"], ["demo"])
             self.assertEqual(restarted.status()["due"], 0)
+
+    def test_install_lock_blocks_mutations_and_defers_schedule(self):
+        self.agent.data.update(policy={"projects":["demo"]}, hours=4, due=1)
+        fd = os.open(r.STATE, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            with patch.object(r.threading.Thread, "start") as start:
+                self.agent.tick()
+                self.assertEqual(self.agent.dispatch({"op":"status"})["due"], 1)
+                with self.assertRaisesRegex(r.Invalid, "updating"):
+                    self.agent.dispatch(dict(op="run", revision="rev"))
+                start.assert_not_called()
+        finally:
+            os.close(fd)
+        with patch.object(r.threading.Thread, "start") as start:
+            self.agent.tick()
+            start.assert_called_once()

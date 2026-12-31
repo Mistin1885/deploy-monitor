@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Local CI/CD with conservative cleanup and an explicitly started host runner.
 
-No network listener, arbitrary command requests, sudo, credential printing, volume
+No network listener, arbitrary command requests, credential printing, volume
 pruning, or automatic Git operations. All deployments build this checkout.
 """
 import argparse
@@ -163,7 +163,18 @@ class Pipeline:
                     child.wait()
             raise
 
-    def execute(self, action):
+    def install_backup_agent(self):
+        # Pipeline.command creates a new session and redirects stderr. Keep the
+        # controlling terminal here so sudo can prompt without logging credentials.
+        command = ["bash", str(REPO / "backup" / "install-ui.sh")]
+        if os.geteuid() != 0:
+            command = ["sudo", *([] if sys.stdin.isatty() else ["-n"]), "--", *command]
+        self.say("Installing and restarting dm-backup-ui.service on this host")
+        if subprocess.run(command, cwd=REPO).returncode:
+            raise RuntimeError("Backup Agent installation or readiness check failed. "
+                               "Check sudo access and agent output before retrying deploy.")
+
+    def execute(self, action, *, manage_agent=False):
         fd = os.open(self.run_dir / "run.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "a", buffering=1) as self.log:
             try:
@@ -212,12 +223,25 @@ class Pipeline:
                     # Preflight chooses a private port and writes .env; it never stops another service.
                     self.command(["python3", str(D / "preflight.py")])
                     self.command(COMPOSE + ["config", "--quiet"])
+                    if manage_agent:
+                        self.command(["bash", "-n", str(REPO / "backup" / "install-ui.sh")])
+                        self.command(["python3", "-B", "-m", "unittest", "discover", "-s", str(REPO / "backup")])
                     self.record("build")
                     # Dockerfile runs Rust tests, client/UI type checks, parser tests and production builds.
                     self.command(COMPOSE + ["build"], monitor=True, monitor_source=True)
                     if source() != self.expected:
                         raise RuntimeError("Checkout changed during build; refusing to deploy mixed sources")
                     self.check_disk(self.reserve)
+                    if manage_agent:
+                        self.record("backup-agent", backup_agent="updating")
+                        self.install_backup_agent()
+                        self.status["backup_agent"] = "ready"
+                        if source() != self.expected:
+                            raise RuntimeError("Checkout changed during agent update; refusing mixed deployment")
+                        self.check_disk(self.reserve)
+                    else:
+                        self.status["backup_agent"] = "skipped"
+                        self.say("Backup Agent skipped (queued request or --skip-backup-agent).")
                     self.record("deploy")
                     self.command(COMPOSE + ["up", "-d", "--no-build"], monitor=True)
                     self.record("verify")
@@ -359,12 +383,16 @@ def main():
     parser.add_argument("command", choices=["deploy", "cleanup", "request", "request-cleanup", "request-network-audit", "audit-network", "request-network-migration", "migrate-network", "runner", "restart-runner", "status", "plan"])
     parser.add_argument("--min-free-gb", type=int, default=40)
     parser.add_argument("--reserve-gb", type=int, default=5)
+    parser.add_argument("--skip-backup-agent", action="store_true",
+                        help="Direct deploy only: leave the host Backup Agent untouched")
     args = parser.parse_args()
+    if args.skip_backup_agent and args.command != "deploy":
+        parser.error("--skip-backup-agent is only valid with deploy")
     if not 1 <= args.reserve_gb <= args.min_free_gb:
         parser.error("Require 1 <= reserve-gb <= min-free-gb")
     if args.command == "plan":
         print("Cleanup: default-builder cache target 20 GiB, preserve recent reusable cache; dangling images only. No containers/volumes/tagged images/runtime deletion.")
-        print(f"Deploy: source/checks -> cleanup -> {args.min_free_gb} GiB free -> tests/build -> source unchanged -> up --no-build -> verify.")
+        print(f"Deploy: source/checks -> cleanup -> {args.min_free_gb} GiB free -> tests/build -> source unchanged -> Backup Agent install/restart (direct deploy) -> up --no-build -> verify.")
         print(f"Stop build if free space drops below {args.reserve_gb} GiB. No Git pull/reset/push, no automatic rollback.")
         print(json.dumps(source(), indent=2))
     elif args.command == "status":
@@ -382,7 +410,8 @@ def main():
     else:
         with lock("deploy.lock"):
             run_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid.uuid4().hex[:8]
-            return Pipeline(run_id, source(), args.min_free_gb, args.reserve_gb).execute(args.command)
+            return Pipeline(run_id, source(), args.min_free_gb, args.reserve_gb).execute(
+                args.command, manage_agent=args.command == "deploy" and not args.skip_backup_agent)
     return 0
 
 

@@ -39,6 +39,25 @@ bash servicemonitor/cicd.local.sh status           # latest result and requests
 `bootstrap.sh --prepare-only` and management stop/status/down/config remain separate.
 Do not start a second old/manual Compose build while the pipeline is running.
 
+## Backup Agent on direct deploy
+
+Run `bash servicemonitor/cicd.sh deploy` as the Docker user. The shell entry point checks
+host dependencies before cleanup and prints copyable Debian/Ubuntu install commands
+for missing or incompatible packages. It never invokes apt automatically. Run
+`bash backup/install-ui.sh --check-deploy` to check dependencies alone.
+
+After build and source validation, the direct pipeline runs the fixed
+`backup/install-ui.sh` installer via sudo on the controlling terminal. Only run from
+a trusted checkout. Without a terminal, sudo runs non-interactively and fails if
+authentication is required. A busy Backup Agent or a failed installation, restart
+or socket check stops the deployment before Compose up. The installer preserves
+custom rules. See [installation and updates](../backup/INSTALL.md).
+
+Use `deploy --skip-backup-agent` for a host managed separately. Queued requests
+always skip the privileged step. They cannot opt into sudo via a request field.
+After an agent change, use direct deploy or update the agent separately on the host.
+Check `backup_agent` in the run status for `ready` or `skipped`.
+
 ## Allow the agent to request deployments
 
 An agent without Docker socket access cannot grant itself that access. The user
@@ -110,7 +129,7 @@ are changed by these scripts.
    During build/start, check free space every two seconds. Cancel the command if
    free space falls below 5 GiB. This is a best-effort guard against rapid disk
    growth, not a filesystem quota; cancelled builds may leave reclaimable cache.
-5. Check that source files did not change during the build. Start with
+5. Check that source files did not change during the build. On direct deploy, update and verify the Backup Agent and recheck source and disk space. Start with
    `compose up -d --no-build`. No `down` or deletion of old services happens first.
 6. Run UI/API, source-label, webhook and ingress verification, then compare the
    running Core/Periphery revision labels to the requested revision.

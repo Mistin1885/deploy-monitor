@@ -1,6 +1,7 @@
 """Safety and ordering tests; no Docker daemon or real deployment is touched."""
 import importlib.util
 from pathlib import Path
+import subprocess
 import tempfile
 import time
 import unittest
@@ -15,7 +16,7 @@ SOURCE = {"revision": "test-dirty", "sha256": "a" * 64}
 
 
 class PipelineTests(unittest.TestCase):
-    def execute(self, fail=None, low_space=False, changed=False, action="deploy"):
+    def execute(self, fail=None, low_space=False, changed=False, action="deploy", manage_agent=False):
         commands = []
         def command(_self, args, monitor=False, monitor_source=False):
             commands.append(args)
@@ -31,12 +32,68 @@ class PipelineTests(unittest.TestCase):
              patch.object(ci, "STATE", Path(tmp)), \
              patch.object(ci, "source", side_effect=[SOURCE, {**SOURCE, "sha256": "changed"}] if changed else None, return_value=SOURCE), \
              patch.object(ci, "capture", side_effect=capture), \
+             patch.object(ci.Pipeline, "install_backup_agent", lambda obj: command(obj, ["install-agent"])), \
              patch.object(ci.Pipeline, "command", command), \
              patch.object(ci.Pipeline, "check_disk", side_effect=RuntimeError("disk full") if low_space else None), \
              patch.dict(ci.os.environ, {"DOCKER_HOST": "unix:///var/run/docker.sock"}):
             pipeline = ci.Pipeline("test", SOURCE)
-            result = pipeline.execute(action)
+            result = pipeline.execute(action, manage_agent=manage_agent)
             return result, commands, pipeline.status
+
+    def test_agent_after_successful_build_before_up(self):
+        result, commands, status = self.execute(manage_agent=True)
+        self.assertEqual(result, 0)
+        self.assertEqual(status["backup_agent"], "ready")
+        install = commands.index(["install-agent"])
+        self.assertLess(commands.index(ci.COMPOSE + ["build"]), install)
+        self.assertLess(install, commands.index(ci.COMPOSE + ["up", "-d", "--no-build"]))
+        for options in (dict(changed=True), dict(fail=lambda c: c == ci.COMPOSE + ["build"])):
+            result, commands, _ = self.execute(manage_agent=True, **options)
+            self.assertEqual(result, 1)
+            self.assertNotIn(["install-agent"], commands)
+
+    def test_agent_failure_stops_before_up(self):
+        result, commands, status = self.execute(manage_agent=True, fail=lambda c: c == ["install-agent"])
+        self.assertEqual(result, 1)
+        self.assertEqual(status["phase"], "backup-agent")
+        self.assertFalse(any("up" in c for c in commands))
+
+    def test_queued_deploy_does_not_elevate(self):
+        result, commands, status = self.execute()
+        self.assertEqual(result, 0)
+        self.assertEqual(status["backup_agent"], "skipped")
+        self.assertNotIn(["install-agent"], commands)
+
+    def test_direct_install_uses_only_fixed_command(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ci, "STATE", Path(tmp)), \
+             patch.object(ci.os, "geteuid", return_value=1000), \
+             patch.object(ci.sys, "stdin") as stdin, patch.object(ci.subprocess, "run") as run:
+            pipeline = ci.Pipeline("test", SOURCE)
+            run.return_value.returncode = 0
+            for interactive in (True, False):
+                stdin.isatty.return_value = interactive
+                pipeline.install_backup_agent()
+                expected = ["sudo"] + ([] if interactive else ["-n"])
+                run.assert_called_with(expected + ["--", "bash", str(ci.REPO/"backup/install-ui.sh")], cwd=ci.REPO)
+            run.return_value.returncode = 1
+            with self.assertRaisesRegex(RuntimeError, "Backup Agent"):
+                pipeline.install_backup_agent()
+
+    def test_missing_packages_produce_copyable_instructions(self):
+        # Only run the dependency checker, never a real deploy in the tests.
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, body in {"restic":"echo restic 0.15.0", "curl":"exit 1", "docker":"exit 0",
+                               "uv":"exit 0", "apt-get":"touch " + tmp + "/ran"}.items():
+                file = Path(tmp)/name
+                file.write_text("#!/bin/sh\n"+body+"\n")
+                file.chmod(0o700)
+            check = subprocess.run(["bash", str(ci.REPO/"backup/install-ui.sh"), "--check-deploy"],
+                                   env=dict(os.environ, PATH=tmp+":"+os.environ["PATH"]), capture_output=True, text=True)
+            self.assertNotEqual(check.returncode, 0)
+            self.assertIn("sudo apt-get update", check.stderr)
+            self.assertRegex(check.stderr, r"sudo apt-get install -y .*restic curl")
+            self.assertNotIn("python3-venv", check.stderr)
+            self.assertFalse((Path(tmp)/"ran").exists())
 
     def test_runner_queue_waits_for_request_writer(self):
         import threading

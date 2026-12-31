@@ -1,4 +1,5 @@
 """Single-host Backup UI agent. Only a private Unix socket, never a shell API."""
+import fcntl
 import hashlib
 import json
 import os
@@ -304,31 +305,46 @@ class Runner:
         with LOCK:
             if op == "status":
                 return self.status()
-            require(not self.busy, "Another job is running.")
-            require(req.get("revision") == self.data.get("revision",""), "Settings changed. Refresh first.")
-            require(op in ("init","connect","scope","run","check","list","restore","scheduled"), "Invalid operation.")
-            conn = self.data.get("connection")
-            if op == "scope":
-                cfg, hours = policy(req)
-                self.data.update(policy=cfg, hours=hours, revision=uuid.uuid4().hex,
-                                 due=int(time.time())+hours*3600 if conn and hours else 0)
-                self.save()
-                return self.status()
-            if op in ("connect","init"):
-                conn = connection(req)
-            require(conn, "Connect a repository first.")
-            if op in ("run","scheduled"):
-                require(self.data.get("policy"), "Save the scope first.")
-            if op == "scheduled":
-                require(self.data.get("due") and time.time() >= self.data["due"], "Not due.")
-                self.data["due"] = int(time.time()) + self.data["hours"]*3600
-            if op == "restore":
-                require(any(r["id"] == req.get("id") for r in self.rows), "Refresh snapshots and select again.")
-            self.busy = True
-            self.data["job"] = dict(op=op, status="Running", time=int(time.time()), message="Job started")
+            # The installer holds an exclusive directory lock through restart.
+            # Publish Running before releasing it, so the installer sees active jobs.
+            fd = os.open(STATE, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    if op == "scheduled":
+                        return self.status()
+                    raise Invalid("Backup Agent is updating. Retry shortly.") from None
+                return self._dispatch_locked(req, op)
+            finally:
+                os.close(fd)
+
+    def _dispatch_locked(self, req, op):
+        require(not self.busy, "Another job is running.")
+        require(req.get("revision") == self.data.get("revision",""), "Settings changed. Refresh first.")
+        require(op in ("init","connect","scope","run","check","list","restore","scheduled"), "Invalid operation.")
+        conn = self.data.get("connection")
+        if op == "scope":
+            cfg, hours = policy(req)
+            self.data.update(policy=cfg, hours=hours, revision=uuid.uuid4().hex,
+                             due=int(time.time())+hours*3600 if conn and hours else 0)
             self.save()
-            threading.Thread(target=self.job, args=(op,conn,req.get("id")), daemon=True).start()
             return self.status()
+        if op in ("connect","init"):
+            conn = connection(req)
+        require(conn, "Connect a repository first.")
+        if op in ("run","scheduled"):
+            require(self.data.get("policy"), "Save the scope first.")
+        if op == "scheduled":
+            require(self.data.get("due") and time.time() >= self.data["due"], "Not due.")
+            self.data["due"] = int(time.time()) + self.data["hours"]*3600
+        if op == "restore":
+            require(any(r["id"] == req.get("id") for r in self.rows), "Refresh snapshots and select again.")
+        self.busy = True
+        self.data["job"] = dict(op=op, status="Running", time=int(time.time()), message="Job started")
+        self.save()
+        threading.Thread(target=self.job, args=(op,conn,req.get("id")), daemon=True).start()
+        return self.status()
 
     def job(self, op, conn, sid):
         try:

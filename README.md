@@ -9,12 +9,12 @@ For **Resources → Backup**, see [host agent installation](backup/INSTALL.md) a
 ## Run
 
 From the root of this checkout on a Linux host with Git, Python 3.12 or newer,
-Docker Engine, Docker Compose and Buildx. On Debian or Ubuntu, install venv
+Docker Engine, Docker Compose and Buildx. Direct deployments also install and restart the systemd Backup Agent after the build. On Debian or Ubuntu, install Restic 0.16.4+, curl with AWS SigV4 and venv
 support for the system Python if `uv` is unavailable:
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y python3-venv
+sudo apt-get install -y python3-venv restic curl
 ```
 
 Run the deployment commands from the repository root:
