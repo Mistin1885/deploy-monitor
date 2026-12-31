@@ -126,6 +126,16 @@ def command(conn, args, cfg=None):
             cmd = [sys.executable, str(ROOT/"backup.py"), *args, "-c", str(file)]
         result = subprocess.run(cmd, env=env, capture_output=True, stdin=subprocess.DEVNULL, timeout=43200)
         if result.returncode:
+            if cfg and b"Backup failed: Database mount conflict" in result.stderr:
+                raise Invalid("Database mount conflict. Check for competing containers or different data directories.")
+            if cfg and b"Backup failed: DB unavailable:" in result.stderr:
+                # Expose only known project/service names, never arbitrary command output.
+                for rule in cfg["mounts"]:
+                    project, service = rule["mount"][:2]
+                    name = f"{project}/{service}"
+                    if f"Backup failed: DB unavailable: {name}".encode() in result.stderr.splitlines():
+                        raise Invalid(f"Database not running: {name}. Check the service or review the backup scope.")
+                raise Invalid("A selected database is not running. Refresh the backup scope.")
             error = result.stderr.lower()
             for pattern, reason in [(b"wrong password", "Check the original Restic password."),
                                     (b"access denied", "Check R2 bucket and object permissions."),
@@ -250,17 +260,19 @@ def policy(req):
     for k in ("daily","weekly","monthly"):
         cfg["retention"][k] = keep[k]
     try:
-        files, sqlite, _, manifest = backup.plan(cfg, items)
+        files, sqlite, _, manifest = backup.plan(cfg, items, for_policy=True)
     except ValueError as error:
         raise Invalid(str(error)) from error
     # A parent bind mount may include an excluded project's data.
-    excluded = [Path(r["mount"][3]) for r in cfg["mounts"] if r["mount"][0] not in selected
+    excluded = [(Path(r["mount"][3]), r["method"]) for r in cfg["mounts"] if r["mount"][0] not in selected
                 and r["method"] != "skip" and r["mount"][3]]
     # Never include runner credentials or recovered data in this policy.
-    db_paths = [Path(m["mount"][3]) for m in manifest if m["method"] in ("mongo", "postgres")]
-    for p in files + sqlite + db_paths:
+    db_paths = {Path(m["mount"][3]): m["method"] for m in manifest if m["method"] in ("mongo", "postgres")}
+    for p in files + sqlite + list(db_paths):
         require(not (RESTORE_MOUNT and backup.overlap(p, Path(RESTORE_MOUNT)))
-                and not backup.overlap(p, STATE) and not any(backup.overlap(p, other) for other in excluded),
+                and not backup.overlap(p, STATE) and not any(
+                    backup.overlap(p, other) and not (p == other and db_paths.get(p) == method)
+                    for other, method in excluded),
                 "Overlapping paths. Review shared mounts and excluded projects.")
     return cfg, interval
 

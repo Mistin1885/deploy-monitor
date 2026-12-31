@@ -262,3 +262,87 @@ class Agent(unittest.TestCase):
         with patch.object(r.threading.Thread, "start") as start:
             self.agent.tick()
             start.assert_called_once()
+
+    def test_stopped_database_local_policy_and_recovery(self):
+        self.agent.data.pop("connection")
+        db = self.items[0]
+        db["Config"]["Image"] = "postgres:18-bookworm"
+        db["Config"]["Labels"]["com.docker.compose.service"] = "database"
+        db["Mounts"][0]["Destination"] = "/var/lib/postgresql"
+        db["State"] = {"Running": False}
+        with patch.object(r.backup, "containers", return_value=self.items), patch.object(r, "command") as cmd:
+            data = self.agent.dispatch({"op":"discover"})
+            entry = next(row for row in data["rows"] if row["name"] == "demo")["entries"][0]
+            self.assertNotIn("db_running", entry["mounts"][0])
+            self.assertFalse(entry["blocked"])
+            req = dict(op="scope", revision="rev", inventory=data["inventory"], projects=["demo"],
+                       source_ids=[entry["id"]], hours=12, keep=dict(daily=14,weekly=4,monthly=3))
+            self.agent.dispatch(req)
+            restarted = r.Runner()
+            self.assertEqual(restarted.status()["source_ids"], req["source_ids"])
+            self.assertEqual(restarted.status()["hours"], 12)
+            self.assertEqual(restarted.status()["due"], 0)
+            self.assertFalse(restarted.status()["target"])
+            cfg = restarted.data["policy"]
+            self.assertNotIn("db_running", json.dumps(cfg))
+            with self.assertRaisesRegex(ValueError, "DB unavailable: demo/database"):
+                r.backup.plan(cfg, self.items)
+            restarted.data["connection"] = self.conn
+            active = restarted.dispatch(dict(req, revision=restarted.status()["revision"]))
+            self.assertGreater(active["due"], 0)
+            db["State"]["Running"] = True
+            fresh = restarted.dispatch({"op":"discover"})
+            self.assertEqual(fresh["inventory"], data["inventory"])
+            files, _, dumps, _ = r.backup.plan(cfg, self.items)
+            self.assertEqual(files, [])
+            self.assertIn(db["Id"], dumps)
+            cmd.assert_not_called()
+
+    def test_db_error_reports_only_known_service(self):
+        result = r.subprocess.CompletedProcess([], 1, b"", b"fake-secret\nBackup failed: DB unavailable: demo/database\n")
+        cfg = {"mounts":[{"mount":["demo","database"]}]}
+        with patch.object(r.subprocess, "run", return_value=result):
+            with self.assertRaisesRegex(r.Invalid, "Database not running: demo/database") as error:
+                r.command(self.conn, ["scheduled"], cfg)
+            self.assertNotIn("fake-secret", str(error.exception))
+
+    def test_shared_bootstrap_database(self):
+        old, live = self.items
+        for db in self.items:
+            db["Mounts"][0].update(Source=str(self.root/"demo"), Destination="/var/lib/postgresql")
+            db["Config"].update(Image="postgres:18" if db is old else "team/database-build:r5",
+                                Env=["PG_MAJOR=18", "PGDATA=/var/lib/postgresql/18/docker"])
+            db["State"] = {"Running": db is live}
+        with patch.object(r.backup, "containers", return_value=self.items):
+            req = dict(projects=["demo", "other"], inventory=r.fingerprint(r.discover()[1]),
+                       hours=24, keep=dict(daily=7, weekly=4, monthly=3))
+            cfg, _ = r.policy(req)
+            files, _, dumps, manifest = r.backup.plan(cfg, self.items)
+            self.assertEqual(files, [])
+            self.assertEqual(list(dumps), [live["Id"]])
+            self.assertEqual([m["export_container"] for m in manifest], [live["Id"]]*2)
+            only_live, _ = r.policy(dict(req, projects=["other"]))
+            self.assertEqual(list(r.backup.plan(only_live, self.items)[2]), [live["Id"]])
+            only_old, _ = r.policy(dict(req, projects=["demo"]))
+            with self.assertRaisesRegex(ValueError, "DB unavailable"):
+                r.backup.plan(only_old, self.items)
+            old["State"]["Running"] = True
+            with self.assertRaisesRegex(r.Invalid, "Database mount conflict"):
+                r.policy(req)
+            with self.assertRaisesRegex(ValueError, "Database mount conflict"):
+                r.backup.plan(only_live, self.items)
+            old["State"]["Running"] = False
+            old["Config"]["Env"][-1] = "PGDATA=/var/lib/postgresql/17/docker"
+            with self.assertRaisesRegex(ValueError, "Database mount conflict"):
+                r.backup.plan(cfg, self.items)
+
+    def test_retagged_pg18_old_file_rule_not_copied(self):
+        db = self.items[0]
+        db["Mounts"][0]["Destination"] = "/var/lib/postgresql"
+        data = self.root/"demo/18/docker"
+        data.mkdir(parents=True)
+        (data/"PG_VERSION").touch()
+        with patch.object(r.backup, "containers", return_value=self.items):
+            cfg = r.discover()[1]
+            with self.assertRaisesRegex(ValueError, "Live database requires export"):
+                r.backup.plan(cfg, self.items)

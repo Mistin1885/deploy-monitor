@@ -48,6 +48,11 @@ def image_name(c):
 def recommend(c, key, rules):
     project, service, dest, src, kind, volume, rw = key
     image = image_name(c)
+    # Deployment image tags can hide the original PostgreSQL image name.
+    values = env(c)
+    if (dest in ("/var/lib/postgresql", "/var/lib/postgresql/data")
+            and values.get("PG_MAJOR", "").isdigit() and values.get("PGDATA")):
+        image = "postgres"
     fields = dict(project=project, service=service, dest=dest, source=src,
                   kind=kind, volume=volume, image=image)
     for rule in rules:
@@ -162,7 +167,13 @@ def overlap(a, b):
     return a.is_relative_to(b) or b.is_relative_to(a)
 
 
-def plan(cfg, items):
+def db_running(container):
+    state = container.get("State") or {}
+    return bool(state.get("Running") and not state.get("Paused") and not state.get("Restarting"))
+
+
+def plan(cfg, items, *, for_policy=False):
+    """Only policy validation may defer live DB checks. Never read this flag from saved config."""
     selected = set(cfg["projects"])
     require(selected and selected <= {identity(c)[0] for c in items}, "Missing project, run discover")
     rows = inventory([c for c in items if identity(c)[0] in selected])
@@ -173,7 +184,7 @@ def plan(cfg, items):
     files = {checked(s) for s in cfg["extra"]}
     files.update(platform_files(cfg, items, selected, rows, rules))
     sqlite = {checked(s) for s in cfg["sqlite"]}
-    dumps, protected, manifest = {}, set(), []
+    dumps, protected, manifest = {}, {}, []
     for key, c in sorted(rows.items()):
         project, service, dest, src, kind, volume, rw = key
         rule = rules[key]
@@ -184,6 +195,8 @@ def plan(cfg, items):
         require(kind in ("bind", "volume"), f"Unsupported mount: {key}")
         p = checked(src)
         if method == "files":
+            require(not (dest == "/var/lib/postgresql" and any(p.glob("*/docker/PG_VERSION"))),
+                    f"Live database requires export: {p}")
             require(not any((p/marker).exists() for marker in ("PG_VERSION", "WiredTiger", "ibdata1")),
                     f"Live database requires export: {p}")
 
@@ -193,9 +206,7 @@ def plan(cfg, items):
             return p/path
 
         if method in ("postgres", "mongo"):
-            require(c["State"]["Running"], f"DB unavailable: {key}")
-            dumps[c["Id"]] = (rule, c)
-            protected.add(p)
+            protected.setdefault(p, []).append((rule, c, manifest[-1]))
         elif method in ("files", "subset"):
             if method == "files":
                 files.add(p)
@@ -215,12 +226,37 @@ def plan(cfg, items):
                 sqlite.add(checked(child(Path(env(c)[var]).relative_to(dest))))
         else:
             raise ValueError(f"Choose explicit method for {key}")
+    # A retired bootstrap container can still reference the live database.
+    # Only export through an included container, never through an excluded one.
+    db_mounts = {(r["mount"][0], r["mount"][1], r["mount"][2], r["mount"][3])
+                 for r in cfg["mounts"] if r["method"] in ("postgres", "mongo")}
+    for path, group in protected.items():
+        rule, c, _ = group[0]
+        project, service, dest = rule["mount"][:3]
+        conflict = f"Database mount conflict: {project}/{service}"
+        peers = {item["Id"]: item for item in items for mount in item["Mounts"]
+                 if mount.get("Source") == str(path)
+                 and (*identity(item), mount["Destination"], str(path)) in db_mounts}
+        require(sum(bool(item.get("State", {}).get("Running")) for item in peers.values()) <= 1, conflict)
+        for other, item, _ in group:
+            require(other["method"] == rule["method"] and other["mount"][2] == dest
+                    and (rule["method"] != "postgres" or env(item).get("PGDATA") == env(c).get("PGDATA")),
+                    conflict)
+        active = [(r, item) for r, item, _ in group if db_running(item)]
+        if not for_policy:
+            require(active, f"DB unavailable: {project}/{service}")
+        exporter, container = active[0] if active else (rule, c)
+        cid = container["Id"]
+        dumps[cid] = (exporter, container)
+        if len(group) > 1:
+            for _, _, entry in group:
+                entry["export_container"] = cid
     require(files or sqlite or dumps, "Empty backup")
     for raw in cfg.get("excluded_paths", []):
         path = Path(raw).resolve()
         require(not any(overlap(source, path) for source in files | sqlite),
                 "An included path overlaps an excluded source. Review nested or shared paths.")
-    require(all(not overlap(p, db) for p in files for db in protected), "Raw live DB overlap")
+    require(all(not overlap(p, db) for p in files | sqlite for db in protected), "Raw live DB overlap")
     require(all(p.is_file() for p in sqlite), "SQLite path must be a file")
     files = {p for p in files if not any(parent in files for parent in p.parents)}
     return sorted(files), sorted(sqlite), dumps, manifest

@@ -166,9 +166,24 @@ class Platform(unittest.TestCase):
             b.destination(self.cfg, str(self.data/"backup"), [])
 
     def test_stopped_db(self):
+        for db in self.items[1:]:
+            for state in (dict(Running=False), dict(Running=True, Paused=True),
+                          dict(Running=True, Restarting=True)):
+                with self.subTest(db=db["Name"], state=state):
+                    db["State"] = state
+                    files, _, dumps, _ = b.plan(self.cfg, self.items, for_policy=True)
+                    self.assertIn(db["Id"], dumps)
+                    self.assertNotIn(Path(db["Mounts"][0]["Source"]), files)
+                    with self.assertRaisesRegex(ValueError, "DB unavailable"):
+                        self.scheduled()
+                    self.assertEqual(self.calls, [])
+            db["State"] = {"Running": True}
+
+    def test_policy_still_rejects_raw_database_overlap(self):
         self.items[1]["State"]["Running"] = False
-        with self.assertRaises(ValueError):
-            b.plan(self.cfg, self.items)
+        self.cfg["extra"] = [str(self.root)]
+        with self.assertRaisesRegex(ValueError, "Raw live DB overlap"):
+            b.plan(self.cfg, self.items, for_policy=True)
 
     def scheduled(self, fail=""):
         self.calls = []
