@@ -6,7 +6,9 @@ import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import socketserver
+from datetime import datetime
 import subprocess
 import sys
 import tempfile
@@ -70,11 +72,10 @@ def repo(conn):
             ("/"+conn["prefix"] if conn["prefix"] else ""))
 
 
-def probe(conn):
-    """Read one bounded ListObjectsV2 page. Never infer emptiness from a failed request."""
+def listing(conn, query):
     prefix = conn["prefix"] + "/" if conn["prefix"] else ""
     url = (f'https://{conn["account"]}.r2.cloudflarestorage.com/{conn["bucket"]}'
-           f'?delimiter=%2F&list-type=2&max-keys=100&prefix={quote(prefix, safe="")}')
+           f'?{query}&prefix={quote(prefix, safe="")}')
     # curl reads credentials only from stdin, never argv. Do not follow redirects.
     require(all(re.fullmatch(r"[a-zA-Z0-9_+=./-]+", conn[k]) for k in ("access", "secret")),
             "Check the R2 Access Key ID and Secret Access Key.")
@@ -104,6 +105,32 @@ def probe(conn):
             and root.findtext("{*}Name") == conn["bucket"]
             and root.findtext("{*}Prefix", "") == prefix,
             "Unexpected R2 listing. Cannot verify the folder.")
+    return root
+
+
+def usage(conn):
+    total, token, seen = 0, "", set()
+    prefix = conn["prefix"] + "/" if conn["prefix"] else ""
+    while True:
+        query = ("continuation-token="+quote(token, safe="")+"&" if token else "")
+        root = listing(conn, query+"list-type=2&max-keys=1000")
+        entries = root.findall("{*}Contents")
+        require(root.findtext("{*}KeyCount") == str(len(entries)), "Incomplete R2 listing.")
+        for item in entries:
+            size = item.findtext("{*}Size", "")
+            require(size.isdigit() and item.findtext("{*}Key", "").startswith(prefix), "Invalid R2 object.")
+            total += int(size)
+        if root.findtext("{*}IsTruncated") == "false":
+            return total
+        token = root.findtext("{*}NextContinuationToken")
+        require(root.findtext("{*}IsTruncated") == "true" and token and token not in seen,
+                "Incomplete R2 pagination.")
+        seen.add(token)
+
+
+def probe(conn):
+    root = listing(conn, "delimiter=%2F&list-type=2&max-keys=100")
+    prefix = conn["prefix"] + "/" if conn["prefix"] else ""
     keys = {item.text for item in root.findall("{*}Contents/{*}Key")}
     folders = {item.text for item in root.findall("{*}CommonPrefixes/{*}Prefix")}
     if prefix+"config" in keys and prefix+"keys/" in folders:
@@ -153,10 +180,13 @@ def command(conn, args, cfg=None):
 def snapshots(conn):
     rows = json.loads(command(conn, ["snapshots","--json"])) or []
     return sorted([dict(id=r["id"], host=r.get("hostname",""), time=r["time"],
-                        tags=r.get("tags") or [], paths=r.get("paths") or [])
+                        tags=r.get("tags") or [], paths=r.get("paths") or [],
+                        size=(r.get("summary") or {}).get("total_bytes_processed"),
+                        added=(r.get("summary") or {}).get("data_added_packed"),
+                        original=r.get("original"))
                    for r in rows if re.fullmatch("[0-9a-f]{64}", r["id"])
                    and not any(t.endswith("-pending") for t in r.get("tags") or [])],
-                  key=lambda row: row["time"], reverse=True)
+                  key=lambda row: datetime.fromisoformat(row["time"].replace("Z", "+00:00")).timestamp(), reverse=True)
 
 
 def restore_target(conn, sid):
@@ -277,11 +307,33 @@ def policy(req):
     return cfg, interval
 
 
+BUDGET = dict(gb=10, threshold=80, maximum=2, minimum=3, auto=True)
+ALERTS = dict(warning=True, exceeded=True, failed=True, integrity=True, cleanup=True,
+              cleaned=False, success=False, overdue=True, unavailable=True)
+GB = 10**9
+
+
+def validate_settings(raw, defaults):
+    require(isinstance(raw, dict) and raw.keys() == defaults.keys(), "Invalid settings.")
+    for key, default in defaults.items():
+        require(type(raw[key]) is type(default), "Enter whole numbers and valid switches.")
+    if defaults is BUDGET:
+        require(1 <= raw["gb"] <= 1000000 and 1 <= raw["threshold"] <= 99
+                and 1 <= raw["maximum"] <= 2 and 1 <= raw["minimum"] <= 1000, "Invalid budget limits.")
+    return raw
+
+
+def family(row):
+    return row["host"], sorted(row["tags"])
+
+
 class Runner:
     def __init__(self):
         self.path = STATE/"settings.json"
         self.data = json.loads(self.path.read_text()) if self.path.exists() else {}
         self.rows = []
+        self.actor = self.data.get("job", {}).get("actor", "Unknown")
+        self.context = {k:v for k,v in self.data.get("job", {}).items() if k in ("snapshot","recovery","location","deleted_ids")}
         self.busy = False
         if self.data.get("job", {}).get("status") == "Running":
             self.finish("Interrupted", "Failed", "Agent restarted. Check the repository.")
@@ -291,15 +343,23 @@ class Runner:
 
     def finish(self, op, status, message):
         with LOCK:
-            self.data["job"] = dict(op=op, status=status, message=message, time=int(time.time()))
-            self.data["history"] = ([self.data["job"]]+self.data.get("history", []))[:15]
+            self.data["job"] = self.record(op, status, message, **self.context)
+            if status == "Failed":
+                key = {"check":"integrity", "delete":"cleanup", "connect":"unavailable",
+                       "list":"unavailable", "init":"unavailable"}.get(op, "failed")
+                self.notify(key, f"{op.capitalize()} failed")
+            elif op in ("scheduled", "run"):
+                self.notify("success", "Backup completed", "info")
             self.busy = False
             self.save()
 
     def status(self):
         conn = self.data.get("connection", {})
         cfg = self.data.get("policy", {})
-        return dict(local_policy=True, connection_test=True, source_ids=cfg.get("source_ids"), target={k:conn[k] for k in ("account","bucket","prefix") if k in conn},
+        return dict(budget=self.data.get("budget", BUDGET), alerts=self.data.get("alerts", ALERTS),
+                    armed=self.data.get("armed",False), usage=self.data.get("usage"),
+                    pins=self.pins(), location=fingerprint(repo(conn)) if conn else "",
+                    local_policy=True, connection_test=True, source_ids=cfg.get("source_ids"), target={k:conn[k] for k in ("account","bucket","prefix") if k in conn},
                     hours=self.data.get("hours",0), due=self.data.get("due",0),
                     keep=cfg.get("retention",{}), projects=cfg.get("projects",[]), busy=self.busy,
                     job=self.data.get("job"), history=self.data.get("history",[]),
@@ -315,6 +375,12 @@ class Runner:
             _, cfg, rows = discover()
             return dict(rows=rows, inventory=fingerprint(cfg), source_selection=True)
         with LOCK:
+            if op == "events":
+                return {"events": self.data.get("events", [])[:10]}
+            if op == "ack":
+                self.data["events"] = [e for e in self.data.get("events", []) if e["id"] != req["id"]]
+                self.save()
+                return {}
             if op == "status":
                 return self.status()
             # The installer holds an exclusive directory lock through restart.
@@ -334,10 +400,29 @@ class Runner:
     def _dispatch_locked(self, req, op):
         require(not self.busy, "Another job is running.")
         require(req.get("revision") == self.data.get("revision",""), "Settings changed. Refresh first.")
-        require(op in ("init","connect","scope","run","check","list","restore","scheduled"), "Invalid operation.")
+        require(op in ("init","connect","scope","run","check","list","restore","scheduled","budget","alerts","delete","release","sizes"), "Invalid operation.")
         conn = self.data.get("connection")
+        self.actor = "Scheduler" if op == "scheduled" else req.get("actor") or "Unknown"
+        self.context = {}
+        if op in ("budget", "alerts", "release"):
+            if op == "release":
+                require(conn and req.get("confirm") == "confirm" and req.get("id") in self.pins(),
+                        "Confirm the protected snapshot.")
+                self.pins().remove(req["id"])
+                self.record(op, "Succeeded", "Protection removed", snapshot=req["id"])
+            else:
+                settings = validate_settings(req.get("settings"), BUDGET if op == "budget" else ALERTS)
+                self.data[op] = settings
+                if op == "budget":
+                    self.data["armed"] = bool(conn and settings["auto"])
+                    self.data.pop("level", None)
+                self.record(op, "Succeeded", "Saved settings · "+json.dumps(settings))
+            self.data["revision"] = uuid.uuid4().hex
+            self.save()
+            return self.status()
         if op == "scope":
             cfg, hours = policy(req)
+            self.record(op, "Succeeded", f"Saved {len(cfg['projects'])} projects · interval {hours} h")
             self.data.update(policy=cfg, hours=hours, revision=uuid.uuid4().hex,
                              due=int(time.time())+hours*3600 if conn and hours else 0)
             self.save()
@@ -350,13 +435,129 @@ class Runner:
         if op == "scheduled":
             require(self.data.get("due") and time.time() >= self.data["due"], "Not due.")
             self.data["due"] = int(time.time()) + self.data["hours"]*3600
+        if op == "delete":
+            ids = req.get("ids")
+            require(req.get("confirm") == "confirm" and isinstance(ids, list) and 1 <= len(ids) <= 100
+                    and all(isinstance(i,str) and re.fullmatch("[0-9a-f]{64}", i) for i in ids)
+                    and len(set(ids)) == len(ids) and set(ids) <= {r["id"] for r in self.rows}
+                    and not set(ids).intersection(self.pins()), "Confirm valid, unprotected snapshots.")
+            self.context["deleted_ids"] = ids
         if op == "restore":
             require(any(r["id"] == req.get("id") for r in self.rows), "Refresh snapshots and select again.")
+            self.context.update(snapshot=req["id"], location=fingerprint(repo(conn)))
         self.busy = True
-        self.data["job"] = dict(op=op, status="Running", time=int(time.time()), message="Job started")
+        self.data["job"] = dict(op=op, actor=self.actor, status="Running", time=int(time.time()), message="Job started", **self.context)
         self.save()
-        threading.Thread(target=self.job, args=(op,conn,req.get("id")), daemon=True).start()
+        threading.Thread(target=self.job, args=(op,conn,req.get("ids") if op=="delete" else req.get("id")), daemon=True).start()
         return self.status()
+
+    def pins(self):
+        conn = self.data.get("connection")
+        if not conn:
+            return []
+        return self.data.setdefault("protected", {}).setdefault(fingerprint(repo(conn)), [])
+
+    def record(self, op, status, message, **extra):
+        row = dict(op=op, status=status, message=message, time=int(time.time()), actor=self.actor, **extra)
+        self.data["history"] = ([row]+self.data.get("history", []))[:100]
+        return row
+
+    def notify(self, key, message, level="critical"):
+        with LOCK:
+            if self.data.get("alerts", ALERTS)[key]:
+                event = dict(id=uuid.uuid4().hex[:24], level=level, time=int(time.time()), message=message)
+                self.data["events"] = (self.data.get("events", [])+[event])[-100:]
+
+    def measure(self, conn):
+        try:
+            total = usage(conn)
+        except Exception:
+            with LOCK:
+                if self.data.get("usage", {}).get("error") is not True:
+                    self.notify("unavailable", "Cannot measure repository usage")
+                self.data["usage"] = dict(error=True)
+            return None
+        with LOCK:
+            self.data["usage"] = dict(bytes=total, time=int(time.time()))
+            budget = self.data.get("budget", BUDGET)
+            pct = total * 100 / (budget["gb"] * GB)
+            level = "exceeded" if pct >= 100 else "warning" if pct >= budget["threshold"] else ""
+            if level and level != self.data.get("level") and not (level == "warning" and self.data.get("level") == "exceeded"):
+                self.notify(level, f"Storage at {pct:.1f}% of {budget['gb']} GB budget", "warning")
+            self.data["level"] = level
+        return total
+
+    def load(self, conn):
+        rows = snapshots(conn)
+        cache = self.data.get("metrics", {})
+        for row in rows:
+            row.update(cache.get(row["id"], {}))
+        with LOCK:
+            self.rows = rows
+            self.data["metrics"] = {r["id"]:cache[r["id"]] for r in rows if r["id"] in cache}
+        return rows
+
+    def remove(self, conn, ids, reason):
+        current = self.load(conn)
+        require(set(ids) <= {r["id"] for r in current} and not set(ids).intersection(self.pins()),
+                "Snapshot unavailable or protected. Refresh and select again.")
+        before = self.data.get("usage", {}).get("bytes")
+        with LOCK:
+            self.data.setdefault("job", {})["deleted_ids"] = ids
+            self.save()
+        try:
+            command(conn, ["forget", *ids])
+        except Exception:
+            with LOCK:
+                self.record("cleanup", "Failed", reason+" · refresh to verify remaining snapshots", deleted_ids=ids)
+            raise
+        with LOCK:
+            self.rows = [r for r in current if r["id"] not in ids]
+        try:
+            command(conn, ["prune"])
+            command(conn, ["check"])
+        except Exception:
+            with LOCK:
+                self.record("cleanup", "Failed", reason+" · snapshots removed but maintenance failed", deleted_ids=ids)
+            self.notify("cleanup", "Snapshots removed but cleanup or verification failed")
+            self.measure(conn)
+            raise Invalid("Snapshots removed. Prune or integrity check failed. Check the repository.") from None
+        after = self.measure(conn)
+        freed = f" · {max(0,before-after)/GB:.3f} GB reclaimed" if None not in (before, after) else ""
+        message = f"{reason} · {len(ids)} removed"+freed
+        with LOCK:
+            self.record("cleanup", "Succeeded", message, deleted_ids=ids)
+        self.notify("cleaned", message, "info")
+        return after
+
+    def maintain(self, conn, config, before, scheduled):
+        budget = self.data.get("budget", BUDGET)
+        limit = budget["gb"] * GB
+        total = self.measure(conn)
+        tag = "dm-"+config["name"]
+        host = socket.gethostname()
+        def eligible():
+            owned = [r for r in self.rows if r["host"] == host and r["tags"] == [tag]]
+            return [r["id"] for r in reversed(owned[budget["minimum"]:]) if r["id"] not in self.pins()]
+
+        # Use Restic for the calendar rules but never let it expire recovery points directly.
+        if scheduled and eligible():
+            preview = json.loads(command(conn, ["forget", "--dry-run", "--json", "--group-by", "host,tags",
+                "--host", host, "--tag", tag, *backup.retention(config["retention"])])) or []
+            expired = {r["id"] for group in preview for r in group.get("remove") or []}
+            ids = [i for i in eligible() if i in expired]
+            if ids:
+                total = self.remove(conn, ids, "Retention")
+        if total is None or before is None:
+            return "Usage unavailable. Budget cleanup skipped."
+        if self.data.get("armed") and budget["auto"]:
+            for _ in range(budget["maximum"]):
+                if total <= limit or not eligible():
+                    break
+                total = self.remove(conn, eligible()[:1], "Storage budget")
+                if total is None:
+                    return "Usage unavailable. Further cleanup stopped."
+        return "Storage still exceeds the budget. Review Manage." if total > limit else ""
 
     def job(self, op, conn, sid):
         try:
@@ -370,31 +571,74 @@ class Runner:
                 with LOCK:
                     if op != "list":
                         previous = self.data.get("connection")
-                        # Changing credentials for the same location keeps the next run.
-                        # Never start uploads or prune on a newly connected target.
                         if op == "init" or not previous or repo(previous) != repo(conn):
-                            self.data["due"] = 0
+                            self.data.update(due=0, armed=False, metrics={}, level="", usage={})
                         self.data.get("policy", {}).pop("repository", None)
                         self.data.update(connection=conn, revision=uuid.uuid4().hex)
+                    for row in rows:
+                        row.update(self.data.get("metrics", {}).get(row["id"], {}))
                     self.rows = rows
-                message = f"Connected · {len(rows)} snapshots"
+                message = f"Loaded {len(rows)} snapshots"
+                if self.measure(conn) is None:
+                    message += " · Usage unavailable"
+            elif op == "sizes":
+                rows = self.load(conn)
+                for row in rows:
+                    if row.get("size") is None:
+                        size = json.loads(command(conn, ["stats","--mode","restore-size","--json",row["id"]]))["total_size"]
+                        with LOCK:
+                            row["size"] = size
+                            self.data["metrics"].setdefault(row["id"], {})["size"] = size
+                message = "Restore sizes updated"
             elif op == "check":
                 command(conn, ["check"])
                 message = "Repository structure checked"
+            elif op == "delete":
+                self.measure(conn)
+                command(conn, ["check"])
+                self.remove(conn, sid, "Manual delete")
+                message = f"Deleted {len(sid)} snapshots"
             elif op == "restore":
-                require(any(r["id"] == sid for r in snapshots(conn)), "Snapshot unavailable.")
+                rows = self.load(conn)
+                selected = next((r for r in rows if r["id"] == sid), None)
+                require(selected, "Snapshot unavailable.")
+                latest = next(r["id"] for r in rows if family(r) == family(selected))
                 target = restore_target(conn, sid)
+                with LOCK:
+                    if latest != sid:
+                        if latest not in self.pins():
+                            self.pins().append(latest)
+                        self.context["recovery"] = latest
+                    self.context.update(snapshot=sid, location=fingerprint(repo(conn)))
+                    self.data["job"] = dict(self.data.get("job", {}), **self.context)
+                    self.save()
                 command(conn, ["restore",sid,"--target",str(target),"--verify"])
-                message = "Verified restore · "+str(target)
+                message = "Verified isolated restore · "+str(target)
             else:
-                # Override any repository stored by an older agent, even before re-saving.
                 config = dict(self.data["policy"], repository=repo(conn))
-                command(conn, [op]+(["--prune"] if op == "scheduled" else []), config)
+                before = self.measure(conn)
+                output = command(conn, ["run"], config)
                 try:
-                    self.rows = snapshots(conn)
-                    message = "Snapshot saved"
+                    command(conn, ["check"])
                 except Exception:
-                    message = "Snapshot saved. Refresh snapshots to retry listing."
+                    self.notify("integrity", "Repository check failed after backup")
+                    raise Invalid("Backup uploaded but integrity check failed. No cleanup performed.") from None
+                try:
+                    rows = self.load(conn)
+                    for line in output.splitlines():
+                        if line.startswith(b"Snapshot metrics "):
+                            metric = json.loads(line[len(b"Snapshot metrics "):])
+                            for row in rows:
+                                if metric["id"] in (row["original"], row["id"]):
+                                    values = {k:v for k,v in metric.items() if k != "id" and v is not None}
+                                    row.update(values)
+                                    self.data["metrics"][row["id"]] = values
+                                    self.context["snapshot"] = row["id"]
+                    note = self.maintain(conn, config, before, op == "scheduled")
+                    message = "Snapshot saved and checked. "+note
+                except Exception as e:
+                    self.notify("cleanup", "Post-backup maintenance failed")
+                    raise Invalid("Snapshot saved. "+(str(e) if isinstance(e, Invalid) else "Refresh snapshots and check maintenance.")) from None
             self.finish(op, "Succeeded", message)
         except Invalid as e:
             self.finish(op, "Failed", str(e))
@@ -403,6 +647,11 @@ class Runner:
 
     def tick(self):
         with LOCK:
+            due = self.data.get("due")
+            if due and time.time() > due+900 and self.data.get("overdue") != due:
+                self.notify("overdue", "Scheduled backup is more than 15 minutes overdue", "warning")
+                self.data["overdue"] = due
+                self.save()
             if (not self.busy and self.data.get("connection") and self.data.get("policy")
                     and self.data.get("hours") and self.data.get("due") and self.data["due"] <= time.time()):
                 self.dispatch(dict(op="scheduled", revision=self.data["revision"]))

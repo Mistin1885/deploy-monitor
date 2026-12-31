@@ -177,6 +177,9 @@ export default function Alerts() {
             !params.get("id") && {
               header: "Resource",
               cell: ({ row }) => {
+                if (row.original.target.type === "System") {
+                  return row.original.target.id === "backup" ? "Backup" : "System";
+                }
                 const type = row.original.target.type as UsableResource;
                 return <ResourceLink type={type} id={row.original.target.id} />;
               },
@@ -203,6 +206,10 @@ export default function Alerts() {
             {
               header: "Alert Type",
               accessorKey: "data.type",
+              cell: ({ row: { original: alert } }) =>
+                alert.target.id === "backup" && alert.data.type === "Custom"
+                  ? alert.data.data.message
+                  : alert.data.type,
             },
           ]}
           onRowClick={(row) => openDetails(row._id?.$oid!)}

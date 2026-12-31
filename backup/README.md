@@ -25,7 +25,7 @@ sudo systemctl status dm-backup-ui.service
 
 ### 先儲存規則，稍後連線
 
-在 Backup scope 勾選來源、設定 Run every 與保留份數，再按 Review and save → Save policy。規則由這台主機的 Agent 保存，不需要 R2 帳號或金鑰。重新整理即可檢查已儲存的範圍。儲存策略不會建立本機資料快照。
+在 Configure 勾選來源、設定 Run every 與保留份數，再按 Review and save → Save policy。規則由這台主機的 Agent 保存，不需要 R2 帳號或金鑰。重新整理即可檢查已儲存的範圍。儲存策略不會建立本機資料快照。
 
 - 尚未連線時，Back up now、檢查、快照讀取及還原都不可用。有設定週期時會顯示 Waiting for repository，不會累積逾期工作。
 - 首次連線、初始化或切換到不同的 Account ID、bucket 或資料夾時，保留來源、週期與保留份數。有設定週期時顯示 Paused，請核對目的地並再次 Review and save → Save policy 才啟動排程。選 Manual only 時仍只會手動備份。
@@ -51,8 +51,8 @@ sudo systemctl status dm-backup-ui.service
 1. Cloudflare Dashboard → R2 Object Storage → Overview → Create bucket，選 Standard，維持私有。使用預設全球端點。請勿使用自動物件到期政策，版本間共用資料區塊。
 2. 在 Account Details 複製 Account ID。API Tokens → Manage → Create Account API token → Object Read & Write → 限定剛才的 bucket。保存 Access Key ID、Secret Access Key，勿填入 Cloudflare 登入密碼。[官方說明](https://developers.cloudflare.com/r2/api/tokens/)
 3. Resources → Backup → Repository → Test connection → Initialize new backup repository。指定 bucket、專用資料夾與全新 Restic 密碼（至少 16 字元）。請在受控密碼庫另存密碼及位置。主機憑證以明文保存在 root 私有的 /var/lib/dm-backup-ui/settings.json，不會由 API 回傳。需另外保護主機磁碟。復原只需要有效的 R2 憑證和原 Restic 密碼。
-4. Backup scope 預設不勾選。搜尋 project、服務和來源路徑，展開每列確認範圍。Include visible 和 Execute 只變更篩選後的列。Review and save 會列出所有勾選，包含其他篩選條件下的選擇。NO RESOURCE 表示目前沒有可選的備份來源。共用路徑衝突時不能保存。排除應用資料仍可能在平台 DB、stacks checkout 和歷史版本保留程式或設定，請按資料分類審核。
-5. 先用 Manual only，儲存後按 Back up now。Check integrity 檢查 repository 結構。Activity 顯示最近 15 筆操作。確認隔離還原後再設定週期，首次排程從儲存時間加上選定間隔開始。排程由主機代理執行，主機重啟後補一次逾期工作。執行期間拒絕重複操作。過期清理只在成功的 scheduled 備份及檢查之後進行，作用域是同一主機名稱與策略標籤，變更範圍仍會套用到歷史快照。復原演練請使用不同主機名稱且保持手動模式。
+4. Configure 預設不勾選。搜尋 project、服務和來源路徑，展開每列確認範圍。Include visible 和 Execute 只變更篩選後的列。Review and save 會列出所有勾選，包含其他篩選條件下的選擇。NO RESOURCE 表示目前沒有可選的備份來源。共用路徑衝突時不能保存。排除應用資料仍可能在平台 DB、stacks checkout 和歷史版本保留程式或設定，請按資料分類審核。
+5. 先用 Manual only，儲存後按 Back up now。Check integrity 檢查 repository 結構。Activity 顯示最近 100 筆操作及 Operator 帳號，Scheduler 代表排程，舊紀錄無帳號時顯示 Unknown。確認隔離還原後再設定週期，首次排程從儲存時間加上選定間隔開始。排程由主機代理執行，主機重啟後補一次逾期工作。執行期間拒絕重複操作。日曆保留規則的清理只在成功的 scheduled 備份及檢查之後進行，作用域是同一主機名稱與策略標籤，變更範圍仍會套用到歷史快照。復原演練請使用不同主機名稱且保持手動模式。
 
 ### 選擇備份子項目
 
@@ -64,10 +64,18 @@ sudo systemctl status dm-backup-ui.service
 - **NO RESOURCE** 表示沒有可用來源或個別來源需要主機規則。先確認資料是否寫入持久化掛載，再檢查 rules.json。可只選其他可用來源並確認風險。系統不會自行改用複製執行中資料庫檔案的方式。
 - 儲存前可用 Cancel 返回修改，Back up now 只用已儲存的範圍。新增或變更掛載後應重新整理並核對，再次儲存。排除不會刪除舊快照，也無法移除另一份獨立副本中的相同內容。
 
+## Manage 與緊急復原
+
+- **Storage budget** 可先離線儲存正整數 GB，預設 10 GB（十進位）。首次連線或換位置須在該位置重新儲存才啟用容量清理。Refresh 會分頁查詢該 R2 資料夾所有物件的總大小，包含其他主機的物件。請使用專屬資料夾。這是軟上限，並非帳單或整個帳戶的使用量。R2 Standard 每月免費 10 GB-month 以每日峰值平均計算，上傳及 prune 可能暫時增加容量。
+- 手動和排程備份都會檢查容量。備份與完整性檢查成功後，排程先套用原有保留規則。若啟用容量清理且仍超過預算，依序刪除本主機相同策略標籤最舊的可刪快照，每次最多 1 或 2 份，預設 2。每刪一份執行 prune、check 及重新計量。容量清理可縮短原有保留期限，兩種自動清理都保留最新 N 份（預設 3）及受保護快照。無法計量時跳過容量清理。獨立 CLI 和 timer 不使用 UI Agent 設定或保護清單。
+- **Alerts** 設定容量、逾時、失敗與完成通知。Core 每 20 秒接收 Agent 事件，透過 Alerts、鈴鐺及符合 Custom 條件的既有通知端點發送。完成通知直接歸入已解決。逾時超過 15 分鐘由運作中的 Agent 檢查，停機期間無法即時發送。警示與失敗可在 Alerts 開啟 Open 篩選後查看及關閉。
+- **Snapshots** 顯示還原大小與當次新增量。舊版缺少還原大小可按 Calculate sizes 補算，可能需要讀取大量遠端索引。新增量不等於刪除後釋放量。勾選後 Execute → Delete snapshots 只處理目前篩選內的選取，最多 100 筆。確認日期、主機和 ID 後輸入小寫 `confirm`。手動刪除可低於最低保留數，無法撤銷。
+- **還原 A 再取回 C**。同一主機及標籤依序有 A、B、C 時，還原 A 前本機 Agent 會保護最新 C。從 Activity 找到原操作者的 Restore snapshot，按 Restore recovery point 或在 Manage 選 C → Restore。若清單尚未載入先按 Refresh。兩次各自產生經驗證的獨立目錄，不改線上服務，不會自動匯入 DB。確認不再需要保護時由任一 Admin 點 Protected 並輸入 `confirm` 解除。保護紀錄存在本機 Agent，依位置區分，不能阻止別台 Agent、獨立 CLI 或外部儲存管理工具刪除。建議每個 Repository 只由一台 Agent 負責清理。
+
 ### 從新主機還原
 
 1. 新主機安裝乾淨的 Deploy Monitor 及代理，使用其本機 admin 登入。Repository → Test connection → Use existing backup repository，填相同 Account ID、bucket、資料夾、原始 Restic 密碼與有效的 S3 keys。**不要按 Initialize new backup repository**。無須建立舊的 Deployment 或上傳任何資料。
-2. Snapshots → Load snapshots，依來源主機與時間搜尋，再展開 Contents。僅連接受信任、由自己管理的 repository。Restore → Restore and verify 會重新確認快照存在，檢查解壓後容量加 5 GiB 預留，然後還原至新的私有目錄並驗證。未完成的 -pending 快照無法選取。
+2. Manage → Refresh，依來源主機與時間搜尋，再展開 Snapshot ID。僅連接受信任、由自己管理的 repository。Restore → Restore and verify 會重新確認快照存在，檢查解壓後容量加 5 GiB 預留，然後還原至新的私有目錄並驗證。未完成的 -pending 快照無法選取。
 3. Activity 查看完整路徑。預設為 /var/lib/dm-backup-ui/restores/ 下的唯一目錄。失敗可能留下部分檔案，需管理員檢查，不會自動刪除。若需第二顆硬碟，可透過 systemctl edit dm-backup-ui.service 在 [Service] 設定 Environment=DM_RESTORE_MOUNT=/mnt/recovery，重啟代理。該掛載點需由 root 持有且群組與其他人不可寫。
 4. 此操作還原並驗證檔案及 DB 匯出檔。依下方第 5 節與 manifest.json 在隔離環境匯入資料庫、確認服務版本及金鑰再切換，UI 不會直接改寫正在執行的管理平台或應用。
 

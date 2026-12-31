@@ -34,6 +34,9 @@ impl Resolve<ReadArgs> for ListAlerts {
       .await?
       .unwrap_or_default();
 
+    let query = if user.admin { query } else {
+      doc! { "$and": [query, doc! { "target.id": { "$ne": "backup" } }] }
+    };
     let alerts = find_collect(
       &db_client().alerts,
       query,
@@ -67,6 +70,9 @@ impl Resolve<ReadArgs> for GetAlert {
       .await
       .context("failed to query db for alert")?
       .context("no alert found with given id")?;
+    if !user.admin && matches!(&alert.target, komodo_client::entities::ResourceTarget::System(id) if id == "backup") {
+      return Err(anyhow::anyhow!("Backup requires administrator access").into());
+    }
     if user.admin || (!crate::access::active() && core_config().transparent_mode) {
       return Ok(alert);
     }

@@ -31,7 +31,15 @@ import { ResourceStatus } from "@/components/resource-status";
 import { ExecuteMenu } from "@/components/execute-menu";
 
 import { SourcePanel, type Project } from "./backup-sources";
-type Snapshot = {
+import {
+  Manage,
+  RestoreDialog,
+  SettingsSummary,
+  type Management,
+} from "./backup-manage";
+export type Snapshot = {
+  size?: number | null;
+  added?: number | null;
   id: string;
   host: string;
   time: string;
@@ -39,8 +47,18 @@ type Snapshot = {
   paths: string[];
 };
 type Target = { account?: string; bucket?: string; prefix?: string };
-type Job = { op: string; status: string; time: number; message: string };
-type State = {
+type Job = {
+  actor?: string;
+  snapshot?: string;
+  recovery?: string;
+  location?: string;
+  deleted_ids?: string[];
+  op: string;
+  status: string;
+  time: number;
+  message: string;
+};
+export type State = Management & {
   offline?: boolean;
   connection_test?: boolean;
   local_policy?: boolean;
@@ -63,10 +81,19 @@ type Inventory = {
   inventory: string;
   rows: Project[];
 };
-type Action = (op: string, input?: Record<string, unknown>) => Promise<void>;
+export type Action = (
+  op: string,
+  input?: Record<string, unknown>,
+) => Promise<void>;
 const wrap = { overflowWrap: "anywhere", whiteSpace: "normal" } as const;
 const date = (seconds: number) => new Date(seconds * 1000).toLocaleString();
 const operations: Record<string, string> = {
+  budget: "Save storage budget",
+  alerts: "Save alerts",
+  delete: "Delete snapshots",
+  cleanup: "Cleanup",
+  release: "Release protection",
+  sizes: "Calculate sizes",
   init: "Initialize new backup repository",
   connect: "Use existing backup repository",
   run: "Back up now",
@@ -121,8 +148,8 @@ function Guide() {
             <Text size="sm">
               3. Use a dedicated folder. Store the Restic password outside this
               server. For recovery, enter the original bucket, folder and
-              password with valid S3 keys, then open Snapshots. No local
-              deployment is required.
+              password with valid S3 keys, then open Manage. No local deployment
+              is required.
             </Text>
             <Text size="sm">
               Use an approved account. Backups can contain credentials, user
@@ -597,7 +624,8 @@ function Scope({
           <Text size="sm">
             Also keep the latest 3 and everything from the last 7 days. After
             successful scheduled backups and checks, expire older snapshots for
-            this host and policy, then prune unused data.
+            this host and policy, then prune unused data. Budget cleanup in
+            Manage can shorten retention after any verified backup.
           </Text>
           {needsUpdate && (
             <Alert color="orange">
@@ -712,7 +740,7 @@ function Scope({
   );
 }
 
-function Snapshots({
+function Activity({
   state,
   act,
   busy,
@@ -721,141 +749,98 @@ function Snapshots({
   act: Action;
   busy: boolean;
 }) {
-  const [search, setSearch] = useState(""),
-    [host, setHost] = useState<string | null>(null);
-  const rows = state.snapshots.filter(
-    (r) =>
-      (!host || r.host === host) &&
-      [r.host, r.time, ...r.tags, ...r.paths]
-        .join(" ")
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-  );
-  const [selected, pick] = useState<Snapshot>();
+  const [choice, pick] = useState<Snapshot>();
   return (
     <Stack>
-      <Group>
-        <TextInput
-          placeholder="Search snapshots"
-          aria-label="Search snapshots"
-          value={search}
-          onChange={(e) => setSearch(e.currentTarget.value)}
-        />
-        <Select
-          clearable
-          searchable
-          placeholder="All hosts"
-          aria-label="Filter host"
-          value={host}
-          onChange={setHost}
-          data={[
-            ...new Set(state.snapshots.map((s) => s.host).filter(Boolean)),
+      {!state.history.length ? (
+        <Text>No jobs yet.</Text>
+      ) : (
+        <DataTable<Job, unknown>
+          tableKey="backup-activity"
+          data={state.history}
+          columns={[
+            {
+              accessorKey: "time",
+              header: ({ column }) => (
+                <SortableHeader column={column} title="Time" />
+              ),
+              cell: ({ row }) => date(row.original.time),
+            },
+            {
+              accessorKey: "actor",
+              header: ({ column }) => (
+                <SortableHeader column={column} title="Operator" />
+              ),
+              cell: ({ row }) => row.original.actor || "Unknown",
+            },
+            {
+              accessorKey: "op",
+              header: "Operation",
+              cell: ({ row }) => operations[row.original.op] ?? row.original.op,
+            },
+            {
+              accessorKey: "status",
+              header: "Status",
+              cell: ({ row }) => (
+                <ResourceStatus status={row.original.status} />
+              ),
+            },
+            {
+              id: "details",
+              header: "Details",
+              cell: ({ row: { original: j } }) => {
+                const point =
+                  state.location === j.location &&
+                  state.snapshots.find((s) => s.id === j.recovery);
+                return (
+                  <Stack gap={4} miw={230} maw={480}>
+                    <SettingsSummary op={j.op} message={j.message} />
+                    {j.snapshot && (
+                      <Text size="sm">
+                        Snapshot · {j.snapshot.slice(0, 12)}
+                      </Text>
+                    )}
+                    {!!j.deleted_ids?.length && (
+                      <details>
+                        <summary>Snapshots ({j.deleted_ids.length})</summary>
+                        {j.deleted_ids.map((id) => (
+                          <Text key={id} size="sm" style={wrap}>
+                            {id}
+                          </Text>
+                        ))}
+                      </details>
+                    )}
+                    {j.recovery &&
+                      (point ? (
+                        <Button
+                          size="xs"
+                          variant="default"
+                          disabled={busy}
+                          onClick={() => pick(point)}
+                          leftSection={<RotateCcw size={14} />}
+                        >
+                          Restore recovery point · {j.recovery.slice(0, 12)}
+                        </Button>
+                      ) : (
+                        <Text size="sm">
+                          Recovery point · {j.recovery.slice(0, 12)} · Connect
+                          the original repository and refresh in Manage.
+                        </Text>
+                      ))}
+                  </Stack>
+                );
+              },
+            },
           ]}
         />
-        <Button
-          variant="default"
-          disabled={busy || !state.target.bucket}
-          onClick={() => act("list")}
-          leftSection={<RefreshCw size={15} />}
-        >
-          Load snapshots
-        </Button>
-      </Group>
-      <DataTable
-        tableKey="backup-snapshots"
-        data={rows}
-        columns={[
-          {
-            accessorKey: "time",
-            header: ({ column }) => (
-              <SortableHeader column={column} title="Created" />
-            ),
-            cell: ({ row }) => new Date(row.original.time).toLocaleString(),
-          },
-          {
-            accessorKey: "host",
-            header: ({ column }) => (
-              <SortableHeader column={column} title="Source host" />
-            ),
-          },
-          {
-            id: "policy",
-            accessorFn: (r) => r.tags.join(", "),
-            header: ({ column }) => (
-              <SortableHeader column={column} title="Policy" />
-            ),
-          },
-          {
-            id: "paths",
-            header: "Contents",
-            cell: ({ row }) => (
-              <details>
-                <summary style={{ cursor: "pointer" }}>
-                  {row.original.paths.length} paths
-                </summary>
-                {row.original.paths.map((p) => (
-                  <Text key={p} style={wrap} maw={350} size="sm">
-                    {p.replace(/[a-f0-9]{64}/gi, "volume")}
-                  </Text>
-                ))}
-              </details>
-            ),
-          },
-          {
-            id: "actions",
-            header: "",
-            cell: ({ row }) => (
-              <Button
-                variant="default"
-                size="xs"
-                leftSection={<RotateCcw size={14} />}
-                disabled={busy}
-                onClick={() => pick(row.original)}
-              >
-                Restore
-              </Button>
-            ),
-          },
-        ]}
+      )}
+      <RestoreDialog
+        state={state}
+        act={act}
+        busy={busy}
+        selected={choice}
+        close={() => pick(undefined)}
       />
-      <Modal
-        opened={!!selected}
-        onClose={() => pick(undefined)}
-        title="Restore to a new directory"
-        centered
-      >
-        <Stack>
-          {selected && (
-            <Text>
-              {selected.host} · {new Date(selected.time).toLocaleString()}
-            </Text>
-          )}
-          <Text>
-            Download, decrypt and verify the full snapshot under
-            {state.restore_root} on this host. A size check reserves 5 GiB
-            beyond the uncompressed data. Active files and containers stay
-            untouched.
-          </Text>
-          <Text size="sm">
-            Database dumps still require import into an isolated database. Use
-            the restored manifest.json to map paths before switching services.
-          </Text>
-          <Group justify="end">
-            <Button variant="default" onClick={() => pick(undefined)}>
-              Cancel
-            </Button>
-            <Button
-              disabled={busy}
-              onClick={() => {
-                act("restore", { id: selected?.id });
-                pick(undefined);
-              }}
-            >
-              Restore and verify
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
     </Stack>
   );
 }
@@ -972,36 +957,6 @@ export default function Backup() {
         )}
         {state && !state.offline && (
           <>
-            <SimpleGrid cols={{ base: 2, md: 4 }}>
-              {card(
-                "R2 Standard",
-                state.target.bucket
-                  ? state.target.bucket + "/" + state.target.prefix
-                  : "Not connected",
-              )}
-              {card("Saved projects", state.projects.length)}
-              {card(
-                "Next backup",
-                state.due
-                  ? date(state.due)
-                  : !state.hours
-                    ? "Manual only"
-                    : state.target.bucket
-                      ? "Paused"
-                      : "Waiting for repository",
-              )}
-              {card(
-                "Latest job",
-                state.job ? (
-                  <ResourceStatus status={state.job.status} />
-                ) : (
-                  "No jobs yet"
-                ),
-              )}
-            </SimpleGrid>
-            {!state.restic && (
-              <Alert color="red">Install Restic on the Docker host.</Alert>
-            )}
             {state.job && (
               <Alert
                 color={
@@ -1022,57 +977,96 @@ export default function Backup() {
                 </Text>
               </Alert>
             )}
-            {!state.local_policy ? (
-              <Alert color="orange">
-                Update the host Backup Agent before changing repositories. Older
-                agents clear the saved policy when connecting.
-              </Alert>
-            ) : !state.target.bucket ? (
-              <Alert
-                title={
-                  state.projects.length
-                    ? "Policy saved on this host"
-                    : "Set up your backup policy first"
-                }
-              >
-                Save the scope, schedule and retention without R2. Connect a
-                repository to run backups. Scheduled backups stay paused until
-                you review and save the policy with a destination.
-              </Alert>
-            ) : (
-              !!state.hours &&
-              !state.due && (
-                <Alert color="orange" title="Schedule paused">
-                  Your saved policy is available. Confirm this destination in
-                  Backup scope → Review and save to start backups every{" "}
-                  {state.hours} hours.
-                </Alert>
-              )
-            )}
-            {savedRevision && savedRevision === state.revision && (
-              <Alert role="status" color="green">
-                Policy saved · {state.projects.length} projects ·{" "}
-                {state.source_ids?.length} sources
-              </Alert>
-            )}
             <Tabs defaultValue="scope" keepMounted>
               <Tabs.List>
-                <Tabs.Tab value="scope">Backup scope</Tabs.Tab>
-                <Tabs.Tab value="snapshots">
-                  Snapshots ({state.snapshots.length})
-                </Tabs.Tab>
+                <Tabs.Tab value="scope">Configure</Tabs.Tab>
+                <Tabs.Tab value="snapshots">Manage</Tabs.Tab>
                 <Tabs.Tab value="history">Activity</Tabs.Tab>
               </Tabs.List>
               <Tabs.Panel pt="md" value="scope">
-                <Scope
-                  key={state.revision}
-                  state={state}
-                  act={act}
-                  busy={busy}
-                />
+                <Stack>
+                  <SimpleGrid cols={{ base: 2, md: 4 }}>
+                    {card(
+                      "R2 Standard",
+                      state.target.bucket
+                        ? state.target.bucket + "/" + state.target.prefix
+                        : "Not connected",
+                    )}
+                    {card("Saved projects", state.projects.length)}
+                    {card(
+                      "Next backup",
+                      state.due
+                        ? date(state.due)
+                        : !state.hours
+                          ? "Manual only"
+                          : state.target.bucket
+                            ? "Paused"
+                            : "Waiting for repository",
+                    )}
+                    {card(
+                      "Latest job",
+                      state.job ? (
+                        <ResourceStatus status={state.job.status} />
+                      ) : (
+                        "No jobs yet"
+                      ),
+                    )}
+                  </SimpleGrid>
+                  {!state.restic && (
+                    <Alert color="red">
+                      Install Restic on the Docker host.
+                    </Alert>
+                  )}
+                  {!state.local_policy ? (
+                    <Alert color="orange">
+                      Update the host Backup Agent before changing repositories.
+                      Older agents clear the saved policy when connecting.
+                    </Alert>
+                  ) : !state.target.bucket ? (
+                    <Alert
+                      title={
+                        state.projects.length
+                          ? "Policy saved on this host"
+                          : "Set up your backup policy first"
+                      }
+                    >
+                      Save the scope, schedule and retention without R2. Connect
+                      a repository to run backups. Scheduled backups stay paused
+                      until you review and save the policy with a destination.
+                    </Alert>
+                  ) : (
+                    !!state.hours &&
+                    !state.due && (
+                      <Alert color="orange" title="Schedule paused">
+                        Your saved policy is available. Confirm this destination
+                        in Configure → Review and save to start backups every{" "}
+                        {state.hours} hours.
+                      </Alert>
+                    )
+                  )}
+                  {savedRevision && savedRevision === state.revision && (
+                    <Alert role="status" color="green">
+                      Policy saved · {state.projects.length} projects ·{" "}
+                      {state.source_ids?.length} sources
+                    </Alert>
+                  )}
+                  <Scope
+                    key={JSON.stringify([
+                      state.projects,
+                      state.source_ids,
+                      state.keep,
+                      state.hours,
+                      state.location,
+                    ])}
+                    state={state}
+                    act={act}
+                    busy={busy}
+                  />
+                  <Guide />
+                </Stack>
               </Tabs.Panel>
               <Tabs.Panel pt="md" value="snapshots">
-                <Snapshots
+                <Manage
                   key={state.revision}
                   state={state}
                   act={act}
@@ -1080,22 +1074,12 @@ export default function Backup() {
                 />
               </Tabs.Panel>
               <Tabs.Panel pt="md" value="history">
-                <Stack>
-                  {!state.history.length && <Text>No jobs yet.</Text>}
-                  {state.history.map((job, i) => (
-                    <Paper key={i} withBorder p="sm">
-                      <Group>
-                        <ResourceStatus status={job.status} />
-                        <Text>
-                          {operations[job.op] ?? job.op} · {date(job.time)}
-                        </Text>
-                      </Group>
-                      <Text size="sm" style={wrap}>
-                        {job.message}
-                      </Text>
-                    </Paper>
-                  ))}
-                </Stack>
+                <Activity
+                  key={state.revision}
+                  state={state}
+                  busy={busy}
+                  act={act}
+                />
               </Tabs.Panel>
             </Tabs>
             <Modal
@@ -1132,7 +1116,9 @@ export default function Backup() {
                   {state.source_ids &&
                     `${state.source_ids.length} saved sources. `}
                   Uses the saved policy only. Unsaved checkboxes will not change
-                  this run. No snapshots expire during a manual backup.
+                  this run.{" "}
+                  {state.armed &&
+                    "Storage budget cleanup can expire older snapshots after this backup."}
                 </Text>
                 {error && <Alert color="red">{error}</Alert>}
                 <Group justify="end">
@@ -1147,7 +1133,6 @@ export default function Backup() {
             </Modal>
           </>
         )}
-        <Guide />
       </Stack>
     </Page>
   );

@@ -69,6 +69,7 @@ async fn app() -> anyhow::Result<()> {
     startup::on_startup().await;
 
     // Spawn background tasks
+    tokio::spawn(backup::relay());
     monitor::spawn_monitoring_loops();
     resource::spawn_resource_refresh_loop();
     resource::spawn_all_resources_cache_refresh_loop();

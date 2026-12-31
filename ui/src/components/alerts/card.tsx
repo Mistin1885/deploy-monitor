@@ -28,7 +28,11 @@ export default function AlertCard({
     <Flex justify="space-between" fz={{ base: "sm", lg: "md" }} {...flexProps}>
       <Group wrap="nowrap" gap="xs">
         <Icon alert={alert} />
-        {fmtUpperCamelcase(executionLabel(alert.data.type))}
+        {alert.target.type === "System" &&
+        alert.target.id === "backup" &&
+        alert.data.type === "Custom"
+          ? alert.data.data.message
+          : fmtUpperCamelcase(executionLabel(alert.data.type))}
       </Group>
       <Group c="dimmed" wrap="nowrap" gap="xs">
         <ICONS.Calendar size="1rem" />

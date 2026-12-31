@@ -443,6 +443,8 @@ def main():
             require(re.fullmatch("[a-f0-9]{8,64}", sid), "Missing snapshot ID")
             unchanged()
             restic("tag", "--set", tag, sid)
+            print("Snapshot metrics", json.dumps(dict(id=sid, size=summary.get("total_bytes_processed"),
+                                                      added=summary.get("data_added_packed", summary.get("data_added")))))
             print("Committed:", tag, "new bytes:", summary.get("data_added"))
         if args.action == "scheduled":
             restic("check")

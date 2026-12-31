@@ -18,6 +18,9 @@ class Agent(unittest.TestCase):
         state.start()
         self.addCleanup(state.stop)
         r.STATE.mkdir()
+        measure = patch.object(r, "usage", return_value=0)
+        measure.start()
+        self.addCleanup(measure.stop)
         self.agent = r.Runner()
         self.conn = dict(account="a"*32,bucket="demo-vault",prefix="dept/services",
                          access="fake-access",secret="fake-secret",password="test-only-password")

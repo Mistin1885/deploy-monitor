@@ -192,6 +192,7 @@ async fn open_alert_cleanup() {
           .is_err()
           .then(|| ObjectId::from_str(&alert.id).inspect_err(|e| warn!("failed to clean up alert - id is invalid ObjectId | {e:?}")).ok()).flatten()
       }
+      ResourceTarget::System(id) if id == "backup" => None,
       // No other resources should have open alerts.
       _ => ObjectId::from_str(&alert.id).inspect_err(|e| warn!("failed to clean up alert - id is invalid ObjectId | {e:?}")).ok(),
     }
